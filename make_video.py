@@ -7,12 +7,12 @@ BASE_DIR = Path(__file__).resolve().parent
 POSTER_DIR = BASE_DIR / "output" / "posters"
 OUTPUT = BASE_DIR / "output" / "daily_news_short.mp4"
 DEFAULT_MUSIC = BASE_DIR / "assets" / "background_music.mp3"
-SECONDS_PER_NEWS = 4
+SECONDS_PER_NEWS = 6
 TRANSITION_SECONDS = 0.5
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Create one four-second vertical news poster video.")
+    parser = argparse.ArgumentParser(description="Create one vertical video with two six-second news segments.")
     parser.add_argument("--music", default=str(DEFAULT_MUSIC))
     parser.add_argument("--volume", type=float, default=0.20)
     args = parser.parse_args()
@@ -24,8 +24,8 @@ def main():
 
     if not ffmpeg:
         raise SystemExit("ERROR: FFmpeg not found. Install FFmpeg first.")
-    if not posters:
-        raise SystemExit(f"ERROR: No individual posters found in {POSTER_DIR}")
+    if len(posters) != 2:
+        raise SystemExit(f"ERROR: Expected exactly two news posters, found {len(posters)} in {POSTER_DIR}")
     if not 0.0 <= args.volume <= 1.0:
         raise SystemExit("ERROR: Volume must be between 0.0 and 1.0.")
     if not music.is_file():
