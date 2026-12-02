@@ -34,7 +34,7 @@ VIDEO_FILE = OUTPUT_DIR / "daily_news_short.mp4"
 REVIEW_FILE = OUTPUT_DIR / "review_report.md"
 REJECTION_LOG_FILE = DATA_DIR / "image_rejection_log.json"
 LEGACY_POSTER_FILE = OUTPUT_DIR / "daily_news_poster.png"
-MAX_NEWS = 1
+MAX_NEWS = 2
 MAX_IMAGE_CHECKS = 100
 MAX_ATTEMPTS = 2
 RSS_CONNECT_TIMEOUT = 5
@@ -389,12 +389,12 @@ def _run():
         selected.append(item)
         if len(selected) >= MAX_NEWS:
             break
-    if not selected:
+    if len(selected) < MAX_NEWS:
         save_json_atomically(REJECTION_LOG_FILE, {
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "stories": rejection_log,
         })
-        raise RuntimeError("No verified, relevant, licensed news photographs were found. No new news data was written and stale output was removed.")
+        raise RuntimeError(f"Expected {MAX_NEWS} verified, licensed image-backed stories, found {len(selected)}. No incomplete video will be published.")
     stories = []
     for index, item in enumerate(selected, 1):
         story = {key: item[key] for key in ("headline", "category", "detail", "image", "source_url", "published", "publisher", "image_source_url", "image_page_url", "image_author", "image_license", "image_license_url", "image_attribution", "image_relevance_evidence", "image_title", "image_sharealike")}
