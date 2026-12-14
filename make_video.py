@@ -45,7 +45,7 @@ def main():
         filters.append(
             f"[{index}:v]scale=1080:1920:force_original_aspect_ratio=increase,"
             f"crop=1080:1920,setsar=1,format=yuv420p,"
-            f"trim=duration={slide_duration},setpts=PTS-STARTPTS[v{index}]"
+            f"trim=duration={slide_duration},setpts=PTS-STARTPTS,fps=30[v{index}]"
         )
 
     if len(posters) == 1:
@@ -90,3 +90,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
