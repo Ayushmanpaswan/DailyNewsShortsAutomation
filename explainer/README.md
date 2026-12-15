@@ -1,0 +1,38 @@
+# One-news explainer — Phase 1 preview
+
+Separate, non-publishing prototype. The main daily-news workflow, two-story video,
+OAuth, tokens, and upload schedules are not modified.
+
+**Input:** existing `data/news_data.json` (one chosen story), or an explicitly
+historical ISRO demo. The automatic script is rule-based and source-grounded;
+it does not use an LLM, claim verification, invent facts, or pad insufficient
+feeds. It rejects headline-only or short details; obtaining more source material
+and editorial review will be part of integration.
+
+**Output:** hook, reveal, explanation and ending with a stronger male Hindi
+opening profile; MP3, actual TTS word timings, and SRT. 30–45 seconds is a target,
+not a guarantee. An out-of-range duration is reported, never silently padded.
+
+## Run on a machine with FFmpeg and Internet
+```powershell
+python -m pip install -r explainer/requirements.txt
+python explainer/phase1.py --demo
+```
+
+Script only (no external speech service):
+```powershell
+python explainer/phase1.py --demo --script-only
+```
+
+Use a story from existing input:
+```powershell
+python explainer/phase1.py --input data/news_data.json --story-index 1
+```
+
+Results in `output/explainer_preview/`: script.json, script.txt, narration.mp3,
+word_timings.json, captions.srt. No publishing. Edge TTS uses an online,
+unofficial service without a required API key; availability and sound quality
+must be verified. Review source and audio before use.
+
+Phase 2: render the corresponding licensed photo with zoom/pan, word highlights,
+music and opening impact effects, then review one complete preview.
