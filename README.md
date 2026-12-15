@@ -1,13 +1,33 @@
 # Daily News Shorts Automation
 
-Generate one 1080×1920 Hindi news poster from the newest eligible, unseen RSS story. The system skips stories without a candidate that passes the configured metadata relevance, license, duplicate, and image-quality checks. It creates a single 4-second vertical MP4 with the configured background music. Metadata checks are not visual confirmation; review the poster and attribution report before publishing.
+## New: one-news cinematic explainer (preview)
+
+The main project now includes the single-story Hindi explainer. It uses the
+existing RSS and licensed-image selector, a source-grounded rule-based script,
+natural Hindi TTS, motion graphics, synchronized highlighted subtitles, and
+1080×1920 H.264/AAC video. The typical target is 30–45 seconds.
+
+```powershell
+pip install -r requirements.txt
+python main.py --explainer
+```
+
+Or choose **One-news cinematic explainer (live preview)** in GitHub Actions.
+Download the `cinematic-live-news-review` artifact. This mode never uploads or
+writes published-news history; review the actual news, full script, photo and
+license evidence before enabling public upload. See [explainer README](explainer/README.md).
+The existing scheduled two-news publishing workflow remains unchanged during
+live integration testing. The source selection and official source review
+requirements still apply to the original workflow.
+
+Generate two 1080×1920 Hindi news posters from the newest eligible, unseen RSS stories. The system skips stories without a candidate that passes the configured metadata relevance, license, duplicate, and image-quality checks. It creates a combined 12-second vertical MP4 with the configured background music. Metadata checks are not visual confirmation; review the poster and attribution report before publishing.
 
 ## Current workflow
 
-1. `fetch_news.py` reads the configured RSS feeds, sorts stories newest-first, skips previously published stories, and selects only the first story with a verified relevant, licensed, nonduplicate, sufficiently large Wikimedia Commons image.
-2. `poster_generator.py` creates exactly one full-screen poster.
-3. `make_video.py` creates a 4-second vertical MP4 from that single poster.
-4. Review `output/review_report.md`, the single poster in `output/posters/`, the 4-second video, and the photo credit before publication.
+1. `fetch_news.py` reads the configured RSS feeds, sorts stories newest-first, skips previously published stories, and selects the first two stories with a verified relevant, licensed, nonduplicate, sufficiently large Wikimedia Commons image.
+2. `poster_generator.py` creates two full-screen posters.
+3. `make_video.py` creates a combined 12-second vertical MP4.
+4. Review `output/review_report.md`, the posters in `output/posters/`, the 12-second video, and the photo credit before publication.
 
 If no stories have a suitable image, the pipeline stops safely instead of reusing unrelated or stale output.
 
@@ -38,7 +58,7 @@ python make_video.py
 
 Expected review outputs include:
 
-- `output/posters/news_01.png` — the single vertical news poster
+- `output/posters/news_01.png` — first vertical news poster
 - `output/daily_news_short.mp4` — combined video
 - `output/review_report.md` — story/image decisions and attribution details
 - `data/youtube_metadata.json` — generated title, description, tags, and image credits
@@ -69,9 +89,9 @@ Choose a different privacy setting only after explicitly reviewing it. The uploa
 
 ## GitHub Actions
 
-`.github/workflows/build-video.yml` can be run manually and also has the configured weekly schedule. Each run fetches the newest eligible unseen story, applies the configured image relevance/license/quality checks, creates one poster and a 4-second vertical video, and uploads that single video to YouTube as **Public**. If no valid stories/images are found, the pipeline stops before upload. The workflow requires a GitHub Actions secret named `YOUTUBE_TOKEN_JSON` containing the complete OAuth `token.json` JSON with a refresh token. Add it under **Settings → Secrets and variables → Actions**; never paste the token into chat or commit it.
+`.github/workflows/build-video.yml` can be run manually and also has the configured weekly schedule. Each run fetches the newest eligible unseen story, applies the configured image relevance/license/quality checks, creates two posters and a combined 12-second vertical video, and uploads that single video to YouTube as **Public**. If no valid stories/images are found, the pipeline stops before upload. The workflow requires a GitHub Actions secret named `YOUTUBE_TOKEN_JSON` containing the complete OAuth `token.json` JSON with a refresh token. Add it under **Settings → Secrets and variables → Actions**; never paste the token into chat or commit it.
 
-To publish, open the repository's **Actions** tab, select **Build and publish Daily News Shorts**, and choose **Run workflow**. Each run may publish one new public video, containing one news poster displayed for 4 seconds. Review the run logs and saved artifact afterward. The metadata relevance checks are not visual confirmation, so public publishing without human visual review can still publish a mismatched scene if metadata matching is misleading.
+To publish, open the repository's **Actions** tab, select **Build and publish Daily News Shorts**, and choose **Run workflow**. Each run may publish one new public video, containing two news posters displayed for six seconds each. Review the run logs and saved artifact afterward. The metadata relevance checks are not visual confirmation, so public publishing without human visual review can still publish a mismatched scene if metadata matching is misleading.
 
 ## Tests
 
