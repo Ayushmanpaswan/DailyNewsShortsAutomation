@@ -42,3 +42,20 @@ must be verified. Review source and audio before use.
 
 Phase 2: render the corresponding licensed photo with zoom/pan, word highlights,
 music and opening impact effects, then review one complete preview.
+
+
+## Phase 2 visual preview
+On the preview branch only:
+```sh
+python -m pip install Pillow==11.3.0 numpy==2.2.6
+python explainer/phase1.py --natural-demo
+python -m explainer.phase2 --demo
+```
+FFmpeg and Noto Sans/Noto Sans Devanagari (or Windows Hindi fonts) are required.
+The preview will download the historical ISRO lander photo and rover illustration
+from the listed Wikimedia/ISRO sources, preserving attribution in video and
+attribution.json. Commons describes the license as GODL-India, but has not yet
+reviewed the listed images; editorial license review is required before publication.
+If no rover source is available, the lander photo is retained with its correct credit.
+The result includes six source-aligned scenes, real audio timing, animated crop/pan,
+word highlights, original synthesized background and sound cues. It never uploads.
