@@ -15,13 +15,13 @@ DEFAULT_OUTPUT = ROOT / "output" / "explainer_preview"
 VOICE = "hi-IN-MadhurNeural"
 TICKS_PER_SECOND = 10_000_000
 SAMPLE_RATE = 24000
-GAP_MS = 170
+GAP_MS = 110
 TARGET_SECONDS = (30, 45)
 PROFILES = {
-    "hook": {"rate": "+4%", "pitch": "-8Hz", "volume": "+15%"},
-    "reveal": {"rate": "+0%", "pitch": "-2Hz", "volume": "+0%"},
-    "explanation": {"rate": "+2%", "pitch": "-2Hz", "volume": "+0%"},
-    "ending": {"rate": "-3%", "pitch": "+0Hz", "volume": "+3%"},
+    "hook": {"rate": "+0%", "pitch": "+0Hz", "volume": "+6%"},
+    "reveal": {"rate": "+2%", "pitch": "+0Hz", "volume": "+0%"},
+    "explanation": {"rate": "+3%", "pitch": "+0Hz", "volume": "+0%"},
+    "ending": {"rate": "+0%", "pitch": "+0Hz", "volume": "+0%"},
 }
 
 
@@ -121,6 +121,24 @@ def make_script(story, demo=False):
         "target_seconds": list(TARGET_SECONDS),
         "estimated_words": sum(len(s["text"].split()) for s in sections),
     }
+
+
+def natural_demo():
+    """Hand-edited historical demo to assess natural narration, not auto-generated news."""
+    story = json.loads((ROOT / "explainer" / "demo_news.json").read_text(encoding="utf-8"))["news"][0]
+    script = make_script(story, demo=True)
+    narration = [
+        "भारत ने चंद्रयान तीन को चाँद पर आखिर क्यों भेजा?",
+        "सिर्फ चाँद पर उतरना ही मकसद नहीं था। इसरो ने इस मिशन के तीन लक्ष्य रखे थे।",
+        "पहला, चाँद की सतह पर सुरक्षित तरीके से उतरना। दूसरा, वहाँ रोवर चलाना। और तीसरा, चाँद पर वैज्ञानिक प्रयोग करना। रोवर के उपकरणों से वहाँ मौजूद पदार्थों की रासायनिक बनावट का अध्ययन करना भी इस मिशन का हिस्सा था।",
+        "आप चंद्रयान के बारे में और क्या जानना चाहेंगे?",
+    ]
+    for section, spoken in zip(script["sections"], narration):
+        section["text"] = spoken
+    script["script"] = " ".join(narration)
+    script["estimated_words"] = sum(len(text.split()) for text in narration)
+    script["mode"] = "editorial_natural_voice_demo"
+    return script
 
 
 def write_json(path, value):
@@ -227,15 +245,19 @@ def main():
     parser.add_argument("--input", type=Path, default=ROOT / "data" / "news_data.json")
     parser.add_argument("--story-index", type=int, default=1)
     parser.add_argument("--demo", action="store_true", help="Use the bundled historical, non-publishable sample.")
+    parser.add_argument("--natural-demo", action="store_true", help="Use a conversational, editorially prepared historical sample for voice testing.")
     parser.add_argument("--script-only", action="store_true")
     parser.add_argument("--voice", default=VOICE)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     args = parser.parse_args()
-    input_path = ROOT / "explainer" / "demo_news.json" if args.demo else args.input
-    stories = json.loads(input_path.read_text(encoding="utf-8"))["news"]
-    if not 1 <= args.story_index <= len(stories):
-        parser.error("story-index is outside the input news list")
-    script = make_script(stories[args.story_index - 1], demo=args.demo)
+    if args.natural_demo:
+        script = natural_demo()
+    else:
+        input_path = ROOT / "explainer" / "demo_news.json" if args.demo else args.input
+        stories = json.loads(input_path.read_text(encoding="utf-8"))["news"]
+        if not 1 <= args.story_index <= len(stories):
+            parser.error("story-index is outside the input news list")
+        script = make_script(stories[args.story_index - 1], demo=args.demo)
     args.output.mkdir(parents=True, exist_ok=True)
     # Remove stale generated audio first so a failed trial never appears successful.
     for name in ("narration.mp3", "word_timings.json", "captions.srt"):

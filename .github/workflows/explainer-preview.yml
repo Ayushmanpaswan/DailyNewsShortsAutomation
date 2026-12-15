@@ -25,11 +25,14 @@ jobs:
       - name: Run explainer tests
         run: python -m unittest discover -s tests -p "test_explainer_phase1.py" -v
       - name: Build historical source-grounded script
-        run: python explainer/phase1.py --demo --script-only
+        run: python explainer/phase1.py --natural-demo --script-only
       - name: Install speech engine
         run: python -m pip install -r explainer/requirements.txt
       - name: Generate real Hindi narration and subtitles
-        run: python explainer/phase1.py --demo
+        run: python explainer/phase1.py --natural-demo
+      - name: Try another native Hindi male voice when available
+        continue-on-error: true
+        run: python -m explainer.compare_voices
       - name: Preview artifacts (never published)
         if: always()
         uses: actions/upload-artifact@v4

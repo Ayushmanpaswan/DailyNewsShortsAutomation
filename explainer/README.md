@@ -13,6 +13,12 @@ and editorial review will be part of integration.
 opening profile; MP3, actual TTS word timings, and SRT. 30–45 seconds is a target,
 not a guarantee. An out-of-range duration is reported, never silently padded.
 
+The revised preview also provides a conversational, editorially written historical
+sample (`--natural-demo`), which preserves the source facts and avoids forcing
+unnatural pitch changes. It is not the automatically generated script. The automatic
+narrator uses the adjusted voice profiles as well. An optional comparison uses another
+Hindi male voice only if the Edge service lists one.
+
 ## Run on a machine with FFmpeg and Internet
 ```powershell
 python -m pip install -r explainer/requirements.txt

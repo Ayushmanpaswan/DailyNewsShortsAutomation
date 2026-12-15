@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from explainer.phase1 import captions_srt, make_script, render_voiceover
+from explainer.phase1 import captions_srt, make_script, natural_demo, render_voiceover
 
 
 SAMPLE = json.loads((Path(__file__).resolve().parents[1] / "explainer" / "demo_news.json").read_text(encoding="utf-8"))["news"][0]
@@ -24,6 +24,14 @@ class ExplainerPhase1Test(unittest.TestCase):
         self.assertEqual(script["mode"], "historical_demo")
         self.assertGreater(script["estimated_words"], 65)
         self.assertNotEqual(script["sections"][0]["voice_profile"], script["sections"][2]["voice_profile"])
+
+    def test_natural_demo_is_explicitly_editorial_and_nonpublishing(self):
+        script = natural_demo()
+        self.assertFalse(script["publish_allowed"])
+        self.assertEqual(script["mode"], "editorial_natural_voice_demo")
+        self.assertIn("चंद्रयान तीन", script["sections"][0]["text"])
+        self.assertEqual(script["sections"][0]["voice_profile"]["pitch"], "+0Hz")
+        self.assertEqual(script["story"]["source_url"], SAMPLE["source_url"])
 
     def test_missing_facts_are_rejected_not_invented(self):
         with self.assertRaises(ValueError):
