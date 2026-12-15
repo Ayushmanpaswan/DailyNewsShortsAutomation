@@ -306,7 +306,9 @@ def main():
     p.add_argument("--demo",action="store_true")
     p.add_argument("--photo",type=Path)
     p.add_argument("--rover",type=Path)
+    p.add_argument("--attribution-file",type=Path,help="Source attribution JSON for supplied local photographs")
     p.add_argument("--stills-only",action="store_true")
+    p.add_argument("--style", choices=("cinematic","classic"), default="cinematic")
     p.add_argument("--limit-seconds",type=float)
     args=p.parse_args()
     args.output.mkdir(parents=True,exist_ok=True)
@@ -323,12 +325,19 @@ def main():
         photos,sources=download_demo_photos(args.output)
     else:
         p.error("Supply a verified, licensed source photo using --photo")
-    renderer=Renderer(script,timing,photos,args.demo)
+    if args.attribution_file:
+        sources=json.loads(args.attribution_file.read_text(encoding="utf-8"))["photo_sources"]
+    if args.style == "cinematic":
+        from explainer.cinematic import CinematicRenderer
+        renderer = CinematicRenderer(script, timing, photos, args.demo,
+                                     scenes_for(script,timing,"rover" in photos), caption_groups(timing["words"]))
+    else:
+        renderer=Renderer(script,timing,photos,args.demo)
     for i,(start,_,_) in enumerate(renderer.scenes):
         renderer.frame(min(renderer.duration-.1,start+.7)).save(args.output/f"scene_{i+1:02}.jpg",quality=92)
     report={"preview_only":True,"story_source":script["story"]["source_url"],"photo_sources":sources,
             "music":"Original synthesized preview ambience and impact cues","resolution":[W,H],"fps":FPS,
-            "scenes":renderer.scenes}
+            "scenes":renderer.scenes,"style":args.style}
     (args.output/"attribution.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
     if not args.stills_only:
         render_video(renderer,args.input/"narration.mp3",args.output/"explainer_preview.mp4",args.limit_seconds)

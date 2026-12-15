@@ -59,3 +59,15 @@ reviewed the listed images; editorial license review is required before publicat
 If no rover source is available, the lander photo is retained with its correct credit.
 The result includes six source-aligned scenes, real audio timing, animated crop/pan,
 word highlights, original synthesized background and sound cues. It never uploads.
+
+### Cinematic visual style
+
+The cinematic renderer is the default: full-bleed source photography, a soft
+navy gradient into oversized editorial type, cut-specific zoom and pan,
+subtle technical illustration motion, in-line amber word highlights,
+and on-screen attribution. It is source-photo-based, not generative video.
+
+Use `--style classic` if you want the earlier card-based template. For
+already-reviewed local images, supply `--photo`, optionally `--rover`,
+and `--attribution-file` (the previous attribution.json). The preview
+workflow stays non-publishing; review images and narration before upload.
