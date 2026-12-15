@@ -1,0 +1,107 @@
+"""One real-news explainer, using the existing validated RSS/image input.
+No uploader, no OAuth access, and no published-history writes.
+"""
+import argparse
+import asyncio
+import json
+import shutil
+import subprocess
+from pathlib import Path
+from PIL import Image
+
+from explainer.phase1 import make_script, render_voiceover, VOICE, write_json
+from explainer.phase2 import scenes_for, caption_groups, render_video, W, H, FPS
+from explainer.cinematic import CinematicRenderer
+
+ROOT = Path(__file__).resolve().parents[1]
+REQUIRED_IMAGE_FIELDS = (
+    "image", "image_page_url", "image_author", "image_license", "image_attribution",
+    "image_relevance_evidence", "image_source_url",
+)
+
+
+def validate_story(data, root=ROOT):
+    stories = data.get("news", [])
+    if len(stories) != 1:
+        raise ValueError("Explainer requires exactly one fresh selected news story.")
+    story = stories[0]
+    for key in REQUIRED_IMAGE_FIELDS:
+        if not story.get(key):
+            raise ValueError(f"Missing selected-image information: {key}")
+    for key in ("source_url", "image_page_url", "image_source_url"):
+        if not str(story.get(key, "")).startswith(("https://", "http://")):
+            raise ValueError(f"Missing or invalid source URL: {key}")
+    photo = (root / story["image"]).resolve()
+    if not photo.is_relative_to((root / "output" / "news_images").resolve()):
+        raise ValueError("Expected image selected by the news fetcher under output/news_images.")
+    with Image.open(photo) as im:
+        im.verify()
+    script = make_script(story)
+    return story, photo, script
+
+
+def generate_metadata(root, story):
+    from fetch_news import build_youtube_metadata
+    metadata = build_youtube_metadata([story])
+    headline = story["headline"].strip()
+    metadata["title"] = f"{headline[:77]} | News Explainer #Shorts"[:100]
+    return metadata
+
+
+def verify_video(path, duration):
+    result = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
+                             "format=duration:stream=codec_type,codec_name,width,height",
+                             "-of", "json", str(path)], check=True, capture_output=True, text=True)
+    info = json.loads(result.stdout)
+    video = next(x for x in info["streams"] if x["codec_type"] == "video")
+    audio = next(x for x in info["streams"] if x["codec_type"] == "audio")
+    if (video["width"], video["height"], video["codec_name"], audio["codec_name"]) != (W,H,"h264","aac"):
+        raise RuntimeError("Unexpected output video/audio format")
+    if abs(float(info["format"]["duration"]) - duration) > .3:
+        raise RuntimeError("Video duration does not match narration")
+    return info
+
+
+def run(input_path, output, *, speech=None):
+    # Do not leave stale video or narration in a failed generation directory.
+    output.mkdir(parents=True, exist_ok=True)
+    for p in output.iterdir():
+        if p.is_file() and p.name in {"explainer_preview.mp4", "narration.mp3", "word_timings.json", "captions.srt",
+                                      "script.json","script.txt","attribution.json","youtube_metadata.json","build_report.json"}:
+            p.unlink()
+        elif p.is_file() and p.name.startswith("scene_") and p.suffix == ".jpg":
+            p.unlink()
+    story, photo, script = validate_story(json.loads(input_path.read_text(encoding="utf-8")))
+    write_json(output / "script.json", script)
+    (output / "script.txt").write_text("\n\n".join(s["text"] for s in script["sections"])+"\n",encoding="utf-8")
+    kwargs = {"speech": speech} if speech is not None else {}
+    timing = asyncio.run(render_voiceover(script, output, VOICE, **kwargs))
+    duration = timing["duration_seconds"]
+    if not 18 <= duration <= 60:
+        raise RuntimeError(f"Voice duration {duration:.1f}s outside the 18–60s safety range (30–45s desired); no video generated.")
+    scenes = scenes_for(script,timing,False)
+    renderer = CinematicRenderer(script,timing,{"lander":photo},False,scenes,caption_groups(timing["words"]))
+    for i,(start,*_) in enumerate(scenes,1):
+        renderer.frame(min(duration-.1,start+.7)).save(output/f"scene_{i:02}.jpg",quality=90)
+    video_path = output / "explainer_preview.mp4"
+    render_video(renderer,output/"narration.mp3",video_path)
+    video_info = verify_video(video_path,duration)
+    write_json(output/"youtube_metadata.json",generate_metadata(ROOT,story))
+    write_json(output/"attribution.json",{"article":story["source_url"],"publisher":story["publisher"],
+        "photo": {key:story.get(key) for key in story if key.startswith("image_")},
+        "photo_treatment":"Crop, pan and cool color grade; verify original scene and license before publication.",
+        "music":"Original synthesized ambient bed. Review narration, photo and script before any upload."})
+    write_json(output/"build_report.json",{"mode":"live_news_preview","publish_allowed":False,
+        "duration":duration,"target_duration":[30,45],"within_target":timing["within_target"],
+        "scenes":scenes,"video":video_info})
+    print(f"One-news cinematic preview created: {video_path} ({duration:.2f}s)")
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--input", type=Path,default=ROOT/"data"/"news_data.json")
+    p.add_argument("--output",type=Path,default=ROOT/"output"/"explainer_live_preview")
+    args=p.parse_args()
+    run(args.input,args.output)
+
+if __name__=="__main__":
+    main()

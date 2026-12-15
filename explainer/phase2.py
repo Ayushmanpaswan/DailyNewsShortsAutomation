@@ -87,12 +87,13 @@ def word_at(words, keyword, default):
 def scenes_for(script, timing, has_rover):
     sections = {x["role"]: x for x in timing["sections"]}
     if script["mode"] != "editorial_natural_voice_demo":
+        spoken = {s["role"]: s["text"] for s in script["sections"]}
         title = script["story"]["headline"]
         return [
-            (sections["hook"]["start"], "खबर क्यों महत्वपूर्ण है?", "lander"),
+            (sections["hook"]["start"], spoken["hook"], "lander"),
             (sections["reveal"]["start"], title, "lander"),
-            (sections["explanation"]["start"], "खबर विस्तार से", "lander"),
-            (sections["ending"]["start"], "आपकी राय?", "lander"),
+            (sections["explanation"]["start"], "अब तक की जानकारी", "lander"),
+            (sections["ending"]["start"], "आधिकारिक जानकारी देखें" if script.get("sensitive") else "आपकी क्या राय है?", "lander"),
         ]
     words = timing["words"]
     return sorted([

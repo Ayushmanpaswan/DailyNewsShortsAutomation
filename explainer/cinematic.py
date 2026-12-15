@@ -1,7 +1,6 @@
 """Cinematic, source-photo-led explainer renderer (portrait)."""
 import bisect
 import math
-import random
 from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps
@@ -30,6 +29,14 @@ def text_block(draw,text,box,size,color=WHITE,align="left",bold=True,shadow=True
         x=x0 if align=="left" else (x0+x1-measure(line,size,bold))/2
         draw_line(draw,line,x,y,size,bold,color,shadow)
         y+=lh
+
+
+def shorten(value,limit):
+    value=" ".join(str(value).split())
+    if len(value)<=limit:
+        return value
+    prefix=value[:limit-1]
+    return (prefix.rsplit(" ",1)[0] if " " in prefix else prefix)+"…"
 
 
 def fit_hero(photo,size,scene):
@@ -130,10 +137,13 @@ class CinematicRenderer:
             ]
             kicker,headline,step=labels[index]
         else:
-            kicker,headline,step="खबर का विश्लेषण",title,None
+            kicker = {0:self.script["story"].get("category") or "देश-दुनिया", 1:"मुख्य खबर",
+                      2:f"स्रोत: {self.script['story']['publisher']}", 3:"आगे क्या?"}.get(index,"खबर")
+            kicker = shorten(kicker, 40)
+            headline,step=shorten(title, 120),None
         # An accent line and compact kicker give the scene a documentary chapter feel.
         d.rectangle((57,32,67,101),fill=RED)
-        draw_line(d,kicker,86,86,44,True,GOLD,True)
+        text_block(d,kicker,(86,28,1024,105),44,GOLD,"left",True)
         text_block(d,headline,(55,109,1024,276),98 if index==0 else 85,WHITE,"left",True)
         d.line((60,287,1016,287), fill="#627080",width=2)
         d.line((60,287,234 if step is None else 60+int(956*step/3),287),fill="#e4ad50",width=5)
@@ -189,8 +199,13 @@ class CinematicRenderer:
         if self.demo:
             description="ISRO / GODL-India • प्रज्ञान रोवर का चित्र" if key=="rover" else "ISRO / GODL-India • विक्रम लैंडर की ऐतिहासिक फोटो"
         else:
-            description=self.script["story"].get("image_attribution") or self.script["story"]["publisher"]
-        text_block(d,description,(56,8,1024,59),26,MID,"center",False,False)
+            story=self.script["story"]
+            # Long Commons license URLs belong in the accompanying attribution
+            # report and video description, not an unreadably tiny footer.
+            author=shorten(story.get("image_author") or "मूल लाइसेंस धारक", 38)
+            license_name=shorten(story.get("image_license") or "लाइसेंस देखें", 30)
+            description=f"फोटो: {author} • {license_name}"
+        text_block(d,description,(56,0,1024,65),26,MID,"center",False,False)
         text_block(d,"@news_and_awareness",(56,68,1024,132),35,WHITE,"center",True,False)
         return img
 

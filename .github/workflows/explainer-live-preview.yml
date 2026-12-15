@@ -1,0 +1,56 @@
+name: One-news cinematic explainer (live preview)
+on:
+  push:
+    branches: [explainer-phase-1]
+    paths:
+      - fetch_news.py
+      - explainer/**
+      - tests/test_explainer_integration.py
+      - .github/workflows/explainer-live-preview.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: cinematic-live-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install processing dependencies
+        run: |
+          sudo apt-get update -o Acquire::Retries=2
+          sudo apt-get install -y ffmpeg fonts-noto-core
+          python -m pip install Pillow==11.3.0 numpy==2.2.6 -r explainer/requirements.txt
+      - name: Test one-story selection and cinematic renderer
+        run: python -m unittest discover -s tests -p 'test_explainer*.py' -v
+      - name: Restore previously published news history (read only)
+        uses: actions/cache/restore@v4
+        with:
+          path: data/news_history.json
+          key: explainer-preview-history-${{ github.run_id }}
+          restore-keys: |
+            daily-news-history-
+      - name: Select one recent news story with sufficient details and licensed image
+        run: python fetch_news.py --explainer
+      - name: Synthesize narration and render cinematic video
+        run: python -m explainer.integrated
+      - name: Save review artifacts (never published)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cinematic-live-news-review
+          path: |
+            output/explainer_live_preview/
+            output/news_images/
+            data/news_data.json
+            data/image_rejection_log.json
+          retention-days: 7
+          if-no-files-found: warn

@@ -1,3 +1,4 @@
+import argparse
 import html
 import http.client
 import json
@@ -332,7 +333,8 @@ def report_metrics(total_elapsed):
     print(f"Total execution time: {total_elapsed:.2f}s")
 
 
-def _run():
+def _run(*, explainer=False):
+    target_news = 1 if explainer else MAX_NEWS
     configure_console_encoding()
     clear_previous_outputs()
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -347,6 +349,17 @@ def _run():
         except Exception as error:
             print(f"Could not fetch {source} {url}: {error}")
     collected.sort(key=lambda item: item["_timestamp"], reverse=True)
+    if explainer:
+        from explainer.phase1 import make_script
+        eligible = []
+        for item in collected:
+            try:
+                make_script(item)
+            except ValueError:
+                continue
+            eligible.append(item)
+        print(f"Explainer candidates with sufficient source details: {len(eligible)}/{len(collected)}")
+        collected = eligible
     prefetch_queries([
         query
         for item in collected[:MAX_IMAGE_CHECKS]
@@ -387,14 +400,14 @@ def _run():
         item.update(selected_image)
         item["image"] = str(image_path.relative_to(BASE_DIR)).replace("\\", "/")
         selected.append(item)
-        if len(selected) >= MAX_NEWS:
+        if len(selected) >= target_news:
             break
-    if len(selected) < MAX_NEWS:
+    if len(selected) < target_news:
         save_json_atomically(REJECTION_LOG_FILE, {
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "stories": rejection_log,
         })
-        raise RuntimeError(f"Expected {MAX_NEWS} verified, licensed image-backed stories, found {len(selected)}. No incomplete video will be published.")
+        raise RuntimeError(f"Expected {target_news} verified, licensed image-backed stories, found {len(selected)}. No incomplete video will be published.")
     stories = []
     for index, item in enumerate(selected, 1):
         story = {key: item[key] for key in ("headline", "category", "detail", "image", "source_url", "published", "publisher", "image_source_url", "image_page_url", "image_author", "image_license", "image_license_url", "image_attribution", "image_relevance_evidence", "image_title", "image_sharealike")}
@@ -408,7 +421,10 @@ def _run():
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "stories": rejection_log,
     })
-    save_json_atomically(HISTORY_FILE, {"headlines": (history + [item["headline"] for item in selected])[-MAX_HISTORY:]})
+    if not explainer:
+        save_json_atomically(HISTORY_FILE, {"headlines": (history + [item["headline"] for item in selected])[-MAX_HISTORY:]})
+    else:
+        print("Explainer mode: history unchanged until an actual successful publication.")
     print(f"SUCCESS: {len(stories)} licensed image-backed stories saved.")
     print(f"News file: {OUTPUT_FILE}")
     print(f"Metadata file: {SEO_FILE}")
@@ -417,9 +433,12 @@ def _run():
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Fetch licensed image-backed news.")
+    parser.add_argument("--explainer", action="store_true", help="Select one story with substantial source details; do not add it to publication history.")
+    args = parser.parse_args()
     started = time.perf_counter()
     try:
-        _run()
+        _run(explainer=args.explainer)
     finally:
         report_metrics(time.perf_counter() - started)
 

@@ -36,7 +36,7 @@ def select_hook(headline, category, detail):
     """Choose a question about what the source actually discusses."""
     text = f"{headline} {category} {detail}".casefold()
     # Distressing news should not get sensational or upbeat hooks.
-    if re.search(r"मौत|मृत्यु|हादस|दुर्घटना|हमला|हत्या|घायल|आपदा|भूकंप|बाढ़", text):
+    if re.search(r"मौत|मृत्यु|हादस|दुर्घटना|हमला|हत्या|घायल|आपदा|भूकंप|बाढ़|आतंक|बलात्कार|यौन हिंसा|आत्महत्या|गिरफ्तार|आरोप|अपहरण|शोक", text):
         return "क्या हुआ, और अभी तक क्या जानकारी सामने आई है?", True
     if re.search(r"चंद्रयान|अंतरिक्ष|उपग्रह|इसरो|मिशन", text):
         if "चंद्रयान" in text:
@@ -115,8 +115,10 @@ def make_script(story, demo=False):
         "publish_allowed": False,
         "story": {"headline": headline, "category": fields["category"], "publisher": fields["publisher"],
                   "source_url": source_url, "image": story.get("image"),
-                  "image_attribution": story.get("image_attribution"), "image_license": story.get("image_license")},
+                  "image_attribution": story.get("image_attribution"), "image_license": story.get("image_license"),
+                  "image_author": story.get("image_author"), "image_page_url": story.get("image_page_url")},
         "sections": sections,
+        "sensitive": sensitive,
         "script": " ".join(s["text"] for s in sections),
         "target_seconds": list(TARGET_SECONDS),
         "estimated_words": sum(len(s["text"].split()) for s in sections),

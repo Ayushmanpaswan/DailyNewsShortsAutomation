@@ -71,3 +71,29 @@ Use `--style classic` if you want the earlier card-based template. For
 already-reviewed local images, supply `--photo`, optionally `--rover`,
 and `--attribution-file` (the previous attribution.json). The preview
 workflow stays non-publishing; review images and narration before upload.
+
+## Live single-news integration
+
+Preview the actual RSS/image pipeline (not the historical Chandrayaan demo):
+```sh
+python -m pip install -r requirements.txt -r explainer/requirements.txt numpy==2.2.6
+python fetch_news.py --explainer
+python -m explainer.integrated
+```
+The selector accepts **exactly one** recent unseen story with adequate RSS
+details and an image passing the existing Commons metadata checks.
+Short or headline-only feeds are skipped rather than padded. No history
+record is added merely for generating a preview. The new renderer takes the
+same selected file and original attribution, uses real Hindi TTS word timing,
+renders 1080x1920 H.264/AAC, and verifies duration and streams with FFprobe.
+The target is 30–45 seconds; the preview rejects narration outside 18–60s.
+No uploader or OAuth credential is called. The published two-story workflow
+is unchanged during integration testing.
+
+Actions → **One-news cinematic explainer (live preview)** produces the
+`cinematic-live-news-review` artifact, containing video, script, audio,
+captions, source and credit report, preview frames and metadata. Actual
+RSS availability, image relevance, reuse terms and voice-service availability
+must be confirmed; the selected image is not visual verification of an event.
+The script is rule-based and must be reviewed for source accuracy and naturalness
+before enabling public scheduled uploads.
