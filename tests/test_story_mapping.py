@@ -68,6 +68,27 @@ class StoryMappingTests(unittest.TestCase):
         for item, page, metadata in cases:
             self.assertIsNone(_relevance(item, page, metadata), item["headline"])
 
+    def test_india_g7_story_rejects_unrelated_prime_minister_photo(self):
+        item = {
+            "headline": "भारत ने वैश्विक व्यापार में जमाई धमक, पीएम मोदी ने सभी सात G7 देशों के साथ किए व्यापार समझौते",
+            "detail": "भारत के प्रधानमंत्री नरेंद्र मोदी ने व्यापार समझौतों पर बातचीत की।",
+        }
+        page = {"title": "File:Visit of Gyula Horn, Hungarian Prime Minister, to the EC.jpg", "categories": []}
+        metadata = {
+            "ImageDescription": {"value": "Gyula Horn and Jacques Santer. Talks centered on bilateral relations between the EU and Hungary."},
+        }
+        self.assertNotIn("Prime Minister talks", search_queries(item))
+        self.assertIn("trade agreement", story_mapping(item)["context_terms"])
+        self.assertIn("G7", story_mapping(item)["story_anchor_terms"])
+        self.assertIsNone(_relevance(item, page, metadata))
+        self.assertIsNone(_relevance(item, {"title": "File:Narendra Modi talks.jpg"}, {}))
+        self.assertIsNone(_relevance(item, {"title": "File:Narendra Modi trade agreement with Australia.jpg"}, {}))
+        self.assertIsNotNone(_relevance(item, {"title": "File:Narendra Modi discusses G7 trade agreements.jpg"}, {}))
+
+    def test_generic_prime_minister_without_named_entity_is_not_enough(self):
+        item = {"headline": "पीएम ने बातचीत की", "detail": "प्रधानमंत्री ने बैठक की।"}
+        self.assertEqual(story_mapping(item)["status"], "rejected")
+
     def test_story_specific_metadata_matches_still_pass(self):
         cases = [
             (

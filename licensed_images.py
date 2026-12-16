@@ -67,6 +67,7 @@ ENTITY_ALIASES = {
     "रूस": "Russia",
     "यूक्रेन": "Ukraine",
     "पीएम": "Prime Minister",
+    "प्रधानमंत्री": "Prime Minister",
     "भारत सरकार": "Government of India",
     "केंद्र सरकार": "Government of India",
     "सुप्रीम कोर्ट": "Supreme Court of India",
@@ -210,6 +211,8 @@ CONTEXT_ALIASES = {
     "verdict": "court verdict", "hearing": "court hearing", "judgment": "court judgment",
     "budget": "budget", "cabinet": "cabinet meeting", "summit": "summit",
     "agreement": "agreement", "deal": "deal", "visit": "official visit",
+    "trade agreement": "trade agreement", "trade deal": "trade agreement",
+    "व्यापार समझौत": "trade agreement", "ट्रेड डील": "trade agreement",
     "rain": "rain", "flood": "flood", "cyclone": "cyclone", "earthquake": "earthquake",
     "fire": "fire", "crash": "crash", "collapse": "building collapse",
     "outbreak": "disease outbreak", "vaccine": "vaccine", "vaccination": "vaccination",
@@ -274,6 +277,7 @@ BROAD_ENTITY_TERMS = {
     "India", "Delhi", "New Delhi", "Mumbai", "Kolkata", "Chennai", "Bengaluru",
     "Hyderabad", "Ahmedabad", "Pune", "Uttar Pradesh", "Maharashtra", "Bihar",
     "Gujarat", "Punjab", "Rajasthan", "United States", "Russia", "Ukraine",
+    "Prime Minister",
 }
 
 # If one of these appears in the story, it is the event being illustrated.
@@ -283,12 +287,17 @@ PRIMARY_EVENT_CONTEXTS = {
     "attack", "accident", "arrest", "bomb threat", "collapse", "court hearing",
     "court judgment", "court verdict", "crash", "death", "explosion", "fine",
     "flood", "fire", "funeral", "inauguration", "launch", "murder", "official visit",
-    "protest", "regulatory action", "strike", "traffic advisory", "war",
+    "protest", "regulatory action", "strike", "traffic advisory", "trade agreement", "war",
 }
 
 # Explicit story-specific anchors. They are usable only when the source
 # spelling occurs in the story; they are not translated or inferred.
 STORY_ANCHOR_ALIASES = {
+    "g7": "G7",
+    "g-7": "G7",
+    "group of seven": "G7",
+    "जी7": "G7",
+    "जी-7": "G7",
     "early-warning radar": "early-warning radar",
     "अर्ली-वॉर्निंग रडार": "early-warning radar",
     "रडार": "early-warning radar",
@@ -333,6 +342,9 @@ def _matched_mappings(item):
         if source_term.casefold() in folded:
             contexts.append({"source_term": source_term, "canonical": english})
     dedup = lambda entries: list({entry["canonical"]: entry for entry in entries}.values())
+    # A generic office is not a named participant. In particular, a photo of
+    # any foreign prime minister cannot satisfy a story naming India or Modi.
+    entities = [entry for entry in entities if entry["canonical"] != "Prime Minister"]
     return dedup(entities), dedup(contexts)
 
 
@@ -548,8 +560,11 @@ def _relevance_assessment(item, page, metadata):
         " ".join(str(category.get("title", "")) for category in page.get("categories", [])),
     ]).casefold()
     matched_entities = [term for term in entity_terms if _term_present(evidence_text, term)]
-    matched_context = [term for term in context_terms if _term_present(evidence_text, term)]
-    matched_anchors = [term for term in anchor_terms if _term_present(evidence_text, term)]
+    matched_context = [term for term in context_terms if any(_term_present(evidence_text, variant)
+        for variant in (("trade agreement", "trade agreements", "trade deal", "trade deals")
+                        if term == "trade agreement" else (term,)))]
+    matched_anchors = [term for term in anchor_terms if any(_term_present(evidence_text, variant)
+        for variant in (("G7", "G-7", "Group of Seven") if term == "G7" else (term,)))]
     if not matched_entities:
         return None, "metadata contains no matching story entity"
     if not matched_context:
