@@ -54,7 +54,7 @@ jobs:
         run: |
           sudo apt-get update -o Acquire::Retries=2
           sudo apt-get install -y ffmpeg fonts-noto-core
-        timeout-minutes: 5
+        timeout-minutes: 15
 
       - name: Install dependencies
         run: |
