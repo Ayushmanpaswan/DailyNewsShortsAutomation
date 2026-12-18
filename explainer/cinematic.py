@@ -58,6 +58,7 @@ class CinematicRenderer:
         self.groups=caption_groups;self.group_starts=[g[0]["start"] for g in self.groups]
         self.duration=timing["duration_seconds"]
         self.photos={}
+        self.is_graphic=not photos
         for key,path in photos.items():
             with Image.open(path) as original:
                 self.photos[key]=ImageOps.exif_transpose(original).convert("RGBA")
@@ -115,7 +116,7 @@ class CinematicRenderer:
         text_block(d,"NA",(58,61,120,119),30,WHITE,"center",True,False)
         draw_line(d,"NEWS & AWARENESS",144,91,36,True,WHITE,True)
         draw_line(d,"EXPLAINER",146,123,20,True,GOLD)
-        date="2023  /  ARCHIVE" if self.demo else "NEWS UPDATE"
+        date="2023  /  ARCHIVE" if self.demo or self.script["story"].get("category") == "ऐतिहासिक विज्ञान" else "NEWS UPDATE"
         draw_line(d,date,1024-measure(date,24,True),91,24,True,WHITE)
         d.line((56,159,1024,159),fill="#bda474",width=2)
         return img
@@ -198,6 +199,8 @@ class CinematicRenderer:
         d=ImageDraw.Draw(img)
         if self.demo:
             description="ISRO / GODL-India • प्रज्ञान रोवर का चित्र" if key=="rover" else "ISRO / GODL-India • विक्रम लैंडर की ऐतिहासिक फोटो"
+        elif self.is_graphic:
+            description="मूल व्याख्यात्मक ग्राफिक • घटना की फोटो नहीं"
         else:
             story=self.script["story"]
             # Long Commons license URLs belong in the accompanying attribution
@@ -209,6 +212,31 @@ class CinematicRenderer:
         text_block(d,"@news_and_awareness",(56,68,1024,132),35,WHITE,"center",True,False)
         return img
 
+    @lru_cache(maxsize=10)
+    def graphic(self,index):
+        """A designed, source-derived editorial scene, never a substitute photo."""
+        img=Image.new("RGBA",(W,960),(0,0,0,0))
+        d=ImageDraw.Draw(img)
+        for x in range(60,1040,80):
+            d.line((x,20,x,890),fill="#203248",width=1)
+        for y in range(20,890,80):
+            d.line((60,y,1020,y),fill="#203248",width=1)
+        d.rounded_rectangle((60,55,1020,842),radius=40,fill="#101e30",outline="#4c637a",width=2)
+        d.rectangle((60,110,70,780),fill=RED)
+        story=self.script["story"]
+        role=("hook","reveal","explanation","ending")[min(index,3)]
+        sections={x["role"]:x["text"] for x in self.script["sections"]}
+        context=story["headline"] if index in (0,3) else sections[role]
+        if index==2:
+            # Use a topic-specific, verbatim subsection of the spoken source text
+            # rather than an unrelated stock visual or invented number.
+            context=context.split("।")[0]+"।"
+        text_block(d, "स्रोत पर आधारित", (105,110,970,205),42,GOLD,"left",True)
+        text_block(d, shorten(context,155),(105,220,965,695),78,WHITE,"left",True)
+        d.line((108,740,970,740),fill="#607287",width=2)
+        text_block(d, "स्रोत: "+story["publisher"],(108,750,970,826),32,MID,"left",False)
+        return img
+
     def frame(self,t):
         index=max(0,bisect.bisect_right(self.scene_starts,t)-1)
         start,title,key=self.scenes[index]
@@ -216,7 +244,11 @@ class CinematicRenderer:
         p=eased((t-start)/max(.1,end-start))
         elapsed=t-start
         frame=self.base(index).copy()
-        if key=="rover" and self.rover_base is not None:
+        if self.is_graphic:
+            panel=self.graphic(index)
+            offset=round((1-eased(elapsed/.45))*30)
+            frame.paste(panel,(0,185+offset),panel)
+        elif key=="rover" and self.rover_base is not None:
             # Pan a genuine technical diagram as a floating visual on a studio background.
             z=.94+.09*p
             size=(int(self.rover_base.width*z),int(self.rover_base.height*z))
@@ -263,3 +295,4 @@ class CinematicRenderer:
             sweep=round(970*eased(elapsed/.28))
             d.line((55,159,55+sweep,159),fill="#ffd77c",width=5)
         return frame
+

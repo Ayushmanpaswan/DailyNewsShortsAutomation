@@ -114,7 +114,8 @@ def make_script(story, demo=False):
         "mode": "historical_demo" if demo else "source_grounded_preview",
         "publish_allowed": False,
         "story": {"headline": headline, "category": fields["category"], "publisher": fields["publisher"],
-                  "source_url": source_url, "image": story.get("image"),
+                  "source_url": source_url, "visual_type": story.get("visual_type", "licensed_photo"),
+                  "image": story.get("image"),
                   "image_attribution": story.get("image_attribution"), "image_license": story.get("image_license"),
                   "image_author": story.get("image_author"), "image_page_url": story.get("image_page_url")},
         "sections": sections,
@@ -275,3 +276,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

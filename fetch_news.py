@@ -307,7 +307,7 @@ def build_youtube_metadata(news):
         lines.append(f"{index}. {item['image_attribution']}")
         if item.get("image_sharealike"):
             lines.append("   यह फोटो CC BY-SA के तहत है; फोटो का क्रेडिट और मूल लाइसेंस लागू रहेगा।")
-    lines += ["", "यह वीडियो केवल उन्हीं समाचारों और लाइसेंस-प्रमाणित तस्वीरों पर आधारित है जो ऊपर सूचीबद्ध हैं।"]
+    lines += ["", "यह वीडियो ऊपर सूचीबद्ध स्रोतों पर आधारित है। जहाँ प्रासंगिक लाइसेंस-प्रमाणित फोटो नहीं मिला, वहाँ मूल व्याख्यात्मक ग्राफिक का प्रयोग किया गया है।"]
     description = "\n".join(lines)
     if len(description) > MAX_YOUTUBE_DESCRIPTION_CHARS:
         raise RuntimeError(f"Required story and image credits exceed YouTube description limit ({len(description)} > {MAX_YOUTUBE_DESCRIPTION_CHARS}).")
@@ -331,6 +331,18 @@ def report_metrics(total_elapsed):
     print(f"Commons API requests: {commons['api_requests']}")
     print(f"Commons cache hits: {commons['cache_hits']}")
     print(f"Total execution time: {total_elapsed:.2f}s")
+
+
+def original_graphic_fields():
+    return {
+        "visual_type": "original_graphic", "image": "",
+        "image_source_url": "", "image_page_url": "",
+        "image_author": "News & Awareness", "image_license": "Original graphic",
+        "image_license_url": "", "image_title": "Source-facts graphic",
+        "image_attribution": "मूल व्याख्यात्मक ग्राफिक: News & Awareness (घटना की फोटो नहीं)",
+        "image_relevance_evidence": "Source-derived text only; no photographic claim.",
+        "image_sharealike": False,
+    }
 
 
 def _run(*, explainer=False):
@@ -360,9 +372,17 @@ def _run(*, explainer=False):
             eligible.append(item)
         print(f"Explainer candidates with sufficient source details: {len(eligible)}/{len(collected)}")
         collected = eligible
+    # Filter freshness and duplicates before querying Commons. Preview can use a
+    # clearly marked original source-facts graphic instead of an unrelated photo.
+    now = datetime.now(timezone.utc).timestamp()
+    collected = [item for item in collected
+                 if normalize_headline(item["headline"]) not in seen
+                 and 0 <= now - item["_timestamp"] <= MAX_AGE_HOURS * 3600
+                 and item["_timestamp"] > 0]
+    image_limit = 8 if explainer else MAX_IMAGE_CHECKS
     prefetch_queries([
         query
-        for item in collected[:MAX_IMAGE_CHECKS]
+        for item in collected[:image_limit]
         for query in search_queries(item)
     ])
     selected = []
@@ -377,8 +397,8 @@ def _run(*, explainer=False):
             continue
         attempted.add(key)
         image_attempts += 1
-        if image_attempts > MAX_IMAGE_CHECKS:
-            print(f"Stopping after {MAX_IMAGE_CHECKS} strict image checks; uncertain stories remain excluded.")
+        if image_attempts > image_limit:
+            print(f"Stopping after {image_limit} strict image checks; uncertain stories remain excluded.")
             break
         image_path = IMAGE_DIR / f"news_{len(selected) + 1:02d}.jpg"
         story_rejection = {
@@ -398,10 +418,18 @@ def _run(*, explainer=False):
             continue
         story_rejection["final_status"] = "accepted"
         item.update(selected_image)
+        item["visual_type"] = "licensed_photo"
         item["image"] = str(image_path.relative_to(BASE_DIR)).replace("\\", "/")
         selected.append(item)
         if len(selected) >= target_news:
             break
+    if explainer and not selected and collected:
+        # Not a fake photograph, not a relaxed Commons match, and not a new claim.
+        # Use a clear original graphic based only on the selected source.
+        item = dict(collected[0])
+        item.update(original_graphic_fields())
+        selected.append(item)
+        print("No verified photo; selected source-facts graphic for review.")
     if len(selected) < target_news:
         save_json_atomically(REJECTION_LOG_FILE, {
             "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -412,6 +440,7 @@ def _run(*, explainer=False):
     for index, item in enumerate(selected, 1):
         story = {key: item[key] for key in ("headline", "category", "detail", "image", "source_url", "published", "publisher", "image_source_url", "image_page_url", "image_author", "image_license", "image_license_url", "image_attribution", "image_relevance_evidence", "image_title", "image_sharealike")}
         story["figure"] = f"NEWS {index:02d}"
+        story["visual_type"] = item.get("visual_type", "licensed_photo")
         stories.append(story)
     news_data = {"updated_at": datetime.now(timezone.utc).isoformat(), "news": stories}
     metadata = build_youtube_metadata(stories)
@@ -425,7 +454,7 @@ def _run(*, explainer=False):
         save_json_atomically(HISTORY_FILE, {"headlines": (history + [item["headline"] for item in selected])[-MAX_HISTORY:]})
     else:
         print("Explainer mode: history unchanged until an actual successful publication.")
-    print(f"SUCCESS: {len(stories)} licensed image-backed stories saved.")
+    print(f"SUCCESS: {len(stories)} source-backed stories saved.")
     print(f"News file: {OUTPUT_FILE}")
     print(f"Metadata file: {SEO_FILE}")
     for item in stories:
@@ -445,3 +474,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

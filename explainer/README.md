@@ -97,3 +97,15 @@ RSS availability, image relevance, reuse terms and voice-service availability
 must be confirmed; the selected image is not visual verification of an event.
 The script is rule-based and must be reviewed for source accuracy and naturalness
 before enabling public scheduled uploads.
+
+
+
+### Exact 30-second preview
+The live preview tries up to eight fresh, eligible stories for a strict licensed
+source-photo match. If all fail, it renders a plainly labeled original text
+graphic from the selected RSS story instead of borrowing an unrelated photo.
+No requirement for freshness or adequate source details is bypassed. The preview
+fits the voiceover with a bounded, pitch-preserving FFmpeg tempo change, updates
+word and scene timings together, and checks the final 30-second H.264/AAC file.
+If it cannot fit naturally, the preview fails closed. The workflow can then build
+a clearly historical, source-backed Chandrayaan-3 sample. Neither mode publishes.

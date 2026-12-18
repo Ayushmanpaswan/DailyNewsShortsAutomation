@@ -26,8 +26,8 @@ jobs:
           python-version: '3.12'
       - name: Install processing dependencies
         run: |
-          sudo apt-get update -o Acquire::Retries=2
-          sudo apt-get install -y ffmpeg fonts-noto-core
+          command -v ffmpeg && command -v ffprobe || (sudo apt-get update -o Acquire::Retries=2 && sudo apt-get install -y ffmpeg)
+          fc-list :lang=hi | grep -qi Noto || (sudo apt-get update -o Acquire::Retries=2 && sudo apt-get install -y fonts-noto-core)
           python -m pip install Pillow==11.3.0 numpy==2.2.6 -r explainer/requirements.txt
       - name: Test one-story selection and cinematic renderer
         run: python -m unittest discover -s tests -p 'test_explainer*.py' -v
@@ -38,10 +38,15 @@ jobs:
           key: explainer-preview-history-${{ github.run_id }}
           restore-keys: |
             daily-news-history-
-      - name: Select one recent news story with sufficient details and licensed image
+      - name: Select one recent source-backed news story
+        id: fetch
         run: python fetch_news.py --explainer
-      - name: Synthesize narration and render cinematic video
+      - name: Synthesize narration and render 30-second cinematic video
+        id: live
         run: python -m explainer.integrated
+      - name: Build clearly historical sample if live preview fails
+        if: failure() && (steps.fetch.outcome == 'failure' || steps.live.outcome == 'failure')
+        run: python -m explainer.demo_30
       - name: Save review artifacts (never published)
         if: always()
         uses: actions/upload-artifact@v4
@@ -49,8 +54,10 @@ jobs:
           name: cinematic-live-news-review
           path: |
             output/explainer_live_preview/
+            output/explainer_30_demo/
             output/news_images/
             data/news_data.json
             data/image_rejection_log.json
           retention-days: 7
           if-no-files-found: warn
+
