@@ -339,7 +339,8 @@ def _matched_mappings(item):
         if _term_present(folded, source_term):
             entities.append({"source_term": source_term, "canonical": english})
     for source_term, english in sorted(CONTEXT_ALIASES.items(), key=lambda pair: len(pair[0]), reverse=True):
-        if source_term.casefold() in folded:
+        # Ambiguous short nouns must be complete words, e.g. आग not आगरा.
+        if (_term_present(folded, source_term) if source_term in {"आग", "फोन", "दावा"} else source_term.casefold() in folded):
             contexts.append({"source_term": source_term, "canonical": english})
     dedup = lambda entries: list({entry["canonical"]: entry for entry in entries}.values())
     # A generic office is not a named participant. In particular, a photo of
@@ -756,3 +757,4 @@ def select_image(item, output_path, used_hashes, rejection_record=None):
         "no verified relevant licensed Commons photograph found",
         records,
     )
+

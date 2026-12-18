@@ -362,16 +362,29 @@ def _run(*, explainer=False):
             print(f"Could not fetch {source} {url}: {error}")
     collected.sort(key=lambda item: item["_timestamp"], reverse=True)
     if explainer:
-        from explainer.phase1 import make_script
+        from explainer.phase1 import make_script, split_sentences
         eligible = []
         for item in collected:
             try:
-                make_script(item)
+                script = make_script(item)
+                # This is a general-interest explainer preview: avoid tragedy,
+                # crime and inflammatory claims as the automatic default.
+                if script["sensitive"]:
+                    continue
+                detail = item["detail"]
+                if len(split_sentences(detail)) < 2:
+                    continue
+                if re.search(r"मर्डर|हत्या|शूटर|शूटिंग|एक्सीडेंट|दुर्घटना|लापता|यौन|घोटाला|हमले|गोलीबारी|आरोपी|अपराध|हादसा", item["headline"] + " " + detail):
+                    continue
             except ValueError:
                 continue
             eligible.append(item)
         print(f"Explainer candidates with sufficient source details: {len(eligible)}/{len(collected)}")
-        collected = eligible
+        # Prefer actionable, public-interest reports rather than celebrity or
+        # promotional headlines. Freshness still decides within each group.
+        def public_interest(item):
+            return bool(re.search(r"एक्सप्रेसवे|बुलेट ट्रेन|रेलवे|मेट्रो|शिक्षा|परीक्षा|भर्ती|विज्ञान|इसरो|अंतरिक्ष|बुनियादी ढाँचा|सौर ऊर्जा", item["headline"]))
+        collected = sorted(eligible, key=lambda item: (public_interest(item), item["_timestamp"]), reverse=True)
     # Filter freshness and duplicates before querying Commons. Preview can use a
     # clearly marked original source-facts graphic instead of an unrelated photo.
     now = datetime.now(timezone.utc).timestamp()

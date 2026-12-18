@@ -2,6 +2,7 @@
 import bisect
 import math
 from functools import lru_cache
+import re
 
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps
 
@@ -207,7 +208,7 @@ class CinematicRenderer:
             # report and video description, not an unreadably tiny footer.
             author=shorten(story.get("image_author") or "मूल लाइसेंस धारक", 38)
             license_name=shorten(story.get("image_license") or "लाइसेंस देखें", 30)
-            description=f"फोटो: {author} • {license_name}"
+            description=f"संदर्भ फोटो: {author} • {license_name}"
         text_block(d,description,(56,0,1024,65),26,MID,"center",False,False)
         text_block(d,"@news_and_awareness",(56,68,1024,132),35,WHITE,"center",True,False)
         return img
@@ -226,15 +227,40 @@ class CinematicRenderer:
         story=self.script["story"]
         role=("hook","reveal","explanation","ending")[min(index,3)]
         sections={x["role"]:x["text"] for x in self.script["sections"]}
-        context=story["headline"] if index in (0,3) else sections[role]
-        if index==2:
-            # Use a topic-specific, verbatim subsection of the spoken source text
-            # rather than an unrelated stock visual or invented number.
-            context=context.split("।")[0]+"।"
-        text_block(d, "स्रोत पर आधारित", (105,110,970,205),42,GOLD,"left",True)
-        text_block(d, shorten(context,155),(105,220,965,695),78,WHITE,"left",True)
+        headline=story["headline"]
+        is_road=bool(re.search(r"एक्सप्रेसवे|हाईवे|सड़क|राजमार्ग",headline))
+        is_rail=bool(re.search(r"बुलेट ट्रेन|रेलवे|मेट्रो|रेलमार्ग",headline))
+        if is_road or is_rail:
+            # Original transport schematic. No invented route, footage or location.
+            for y in range(280,680,35):
+                d.line((110,y,970,y),fill="#1d3046",width=1)
+            if is_road:
+                d.polygon([(440,275),(640,275),(940,680),(140,680)],fill="#26374a",outline="#8095ad",width=3)
+                for cx in (505,575):
+                    for y in range(315,680,64):
+                        k=(y-275)/405
+                        dx=(cx-540)*(1+k*2)
+                        d.line((540+dx,y,540+dx*1.12,y+35),fill="#f8d170",width=5)
+            else:
+                for x in (400,680):
+                    d.line((540+(x-540)*.30,275,x,680),fill="#a0b1c3",width=8)
+                for y in range(300,680,37):
+                    k=(y-275)/405
+                    d.line((540-150*k,y,540+150*k,y),fill="#576e81",width=6)
+            topic="सड़क संपर्क" if is_road else "रेल संपर्क"
+            text_block(d,topic,(110,115,970,240),88,WHITE,"center",True)
+            label="प्रतीकात्मक ग्राफिक • वास्तविक मार्ग नहीं"
+            text_block(d,label,(110,688,970,735),27,GOLD,"center",False)
+        else:
+            # Show a source-topic highlight rather than copying the headline
+            # into both the hero panel and headline overlay on the same screen.
+            context=sections[role] if index==2 else headline
+            if index==2:
+                context=context.split("।")[0]+"।"
+            text_block(d,shorten(context,140),(105,220,965,695),78,WHITE,"left",True)
+            text_block(d,"स्रोत पर आधारित",(105,110,970,205),42,GOLD,"left",True)
         d.line((108,740,970,740),fill="#607287",width=2)
-        text_block(d, "स्रोत: "+story["publisher"],(108,750,970,826),32,MID,"left",False)
+        text_block(d,"स्रोत: "+story["publisher"],(108,750,970,826),32,MID,"left",False)
         return img
 
     def frame(self,t):
