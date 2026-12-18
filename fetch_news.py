@@ -362,11 +362,12 @@ def _run(*, explainer=False):
             print(f"Could not fetch {source} {url}: {error}")
     collected.sort(key=lambda item: item["_timestamp"], reverse=True)
     if explainer:
-        from explainer.phase1 import make_script, split_sentences
+        from explainer.phase1 import split_sentences
+        from explainer.short_script import make_20s_script
         eligible = []
         for item in collected:
             try:
-                script = make_script(item)
+                script = make_20s_script(item)
                 # This is a general-interest explainer preview: avoid tragedy,
                 # crime and inflammatory claims as the automatic default.
                 if script["sensitive"]:
@@ -374,7 +375,7 @@ def _run(*, explainer=False):
                 detail = item["detail"]
                 if len(split_sentences(detail)) < 2:
                     continue
-                if re.search(r"मर्डर|हत्या|शूटर|शूटिंग|एक्सीडेंट|दुर्घटना|लापता|यौन|घोटाला|हमले|गोलीबारी|आरोपी|अपराध|हादसा", item["headline"] + " " + detail):
+                if re.search(r"मर्डर|हत्या|शूटर|शूटिंग|एक्सीडेंट|दुर्घटना|लापता|यौन|घोटाला|हमले|गोलीबारी|आरोपी|अपराध|हादसा|दवा|इलाज|बीमारी|निवेश|शेयर बाजार|भूकंप|सुनामी|आतंक", item["headline"] + " " + detail):
                     continue
             except ValueError:
                 continue

@@ -1,3 +1,20 @@
+# Active single-story 20-second explainer
+
+Run `python main.py` for a local non-publishing preview. The production Actions
+workflow uses the same renderer with source-date and publisher validation.
+The 20-second narration is fitted using pitch-preserving FFmpeg tempo adjustment
+within a bounded range, never cutting off words. If fresh facts or a reasonable
+narration are unavailable, it fails without publishing.
+
+Photo-first: strict licensed-image selection, then clearly labeled
+source-derived original graphics if no photo qualifies. A 1080x1920 H.264/AAC
+MP4 is verified by ffprobe, including duration, before publication.
+
+The older historical prototype commands in the development notes below are not
+the active production flow.
+
+---
+
 # One-news explainer — Phase 1 preview
 
 Separate, non-publishing prototype. The main daily-news workflow, two-story video,

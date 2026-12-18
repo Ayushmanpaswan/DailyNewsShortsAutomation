@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+from urllib.parse import urlsplit
 from pathlib import Path
 
 import requests
@@ -29,6 +30,29 @@ def load_metadata():
     return title[:255], description
 
 
+def verify_page(page_id, page_token, expected_username):
+    """Fail closed if the configured token is not for the requested Page."""
+    if not expected_username:
+        return
+    try:
+        response = requests.get(
+            f"https://graph.facebook.com/{GRAPH_API_VERSION}/me",
+            params={"fields":"id,name,username,link"},
+            headers={"Authorization":f"Bearer {page_token}"},
+            timeout=(10,30),
+        )
+        result = response.json()
+    except (requests.RequestException, ValueError):
+        raise RuntimeError("Facebook Page identity could not be verified; no upload attempted.") from None
+    if not response.ok or str(result.get("id", "")) != page_id:
+        code = result.get("error", {}).get("code")
+        raise RuntimeError(f"Facebook token is invalid or belongs to a different Page (code {code}); no upload attempted.")
+    username = str(result.get("username", "")).strip().casefold()
+    link_handle = urlsplit(str(result.get("link", ""))).path.strip("/").casefold()
+    if expected_username.casefold() not in {username, link_handle}:
+        raise RuntimeError("Facebook token is not confirmed to be for the requested Page; no upload attempted.")
+    print("Requested Facebook Page identity verified.")
+
 def main():
     page_id = os.environ.get("FB_PAGE_ID", "").strip()
     page_token = os.environ.get("FB_PAGE_ACCESS_TOKEN", "").strip()
@@ -41,6 +65,7 @@ def main():
     if not VIDEO_FILE.is_file():
         raise FileNotFoundError(f"Video not found: {VIDEO_FILE}. Run make_video.py first.")
 
+    verify_page(page_id, page_token, os.environ.get("FB_EXPECTED_USERNAME", "").strip())
     title, description = load_metadata()
     endpoint = f"{GRAPH_VIDEO_BASE}/{GRAPH_API_VERSION}/{page_id}/videos"
     form_data = {
@@ -66,7 +91,7 @@ def main():
 
         if not response.ok or not result.get("id"):
             error = result.get("error", {})
-            message = error.get("message") or f"HTTP {response.status_code}"
+            message = f"HTTP {response.status_code}"
             error_code = error.get("code")
             error_subcode = error.get("error_subcode")
             details = f"Facebook API upload failed: {message}"
@@ -92,3 +117,4 @@ if __name__ == "__main__":
     except Exception as error:
         print(f"ERROR: {error}", file=sys.stderr)
         sys.exit(1)
+

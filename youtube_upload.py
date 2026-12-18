@@ -1,5 +1,6 @@
 import argparse
 import json
+import re
 from pathlib import Path
 
 from googleapiclient.discovery import build
@@ -76,11 +77,18 @@ def main():
     result = youtube.videos().insert(part="snippet,status", body=body,
                                      media_body=media).execute()
     video_id = result.get("id")
+    if not isinstance(video_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+        raise RuntimeError("YouTube upload returned no valid video ID; do not retry an uncertain upload automatically.")
     print("Upload completed successfully!")
     print("Video ID:", video_id)
     print("Video URL:", f"https://www.youtube.com/watch?v={video_id}")
-    print("Privacy:", args.privacy)
+    actual_privacy = result.get("status", {}).get("privacyStatus", "not returned")
+    print("Requested privacy:", args.privacy)
+    print("Actual privacy returned by YouTube:", actual_privacy)
+    if actual_privacy != args.privacy:
+        print("WARNING: Upload exists, but requested public visibility is not confirmed. Do not retry.")
 
 
 if __name__ == "__main__":
     main()
+

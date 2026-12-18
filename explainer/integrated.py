@@ -10,6 +10,9 @@ from pathlib import Path
 from PIL import Image
 
 from explainer.phase1 import make_script, render_voiceover, VOICE, write_json, captions_srt
+from explainer.short_script import make_20s_script, TARGET_SECONDS
+from urllib.parse import urlsplit
+from datetime import datetime, timezone
 from explainer.phase2 import scenes_for, caption_groups, render_video, W, H, FPS
 from explainer.cinematic import CinematicRenderer
 
@@ -63,12 +66,12 @@ def verify_video(path, duration):
     audio = next(x for x in info["streams"] if x["codec_type"] == "audio")
     if (video["width"], video["height"], video["codec_name"], audio["codec_name"]) != (W,H,"h264","aac"):
         raise RuntimeError("Unexpected output video/audio format")
-    if abs(float(info["format"]["duration"]) - duration) > .3:
+    if abs(float(info["format"]["duration"]) - duration) > 1 / FPS + .001:
         raise RuntimeError("Video duration does not match narration")
     return info
 
 
-TARGET_DURATION = 30.0
+TARGET_DURATION = float(TARGET_SECONDS)
 
 
 def fit_narration(timing, output):
@@ -78,7 +81,7 @@ def fit_narration(timing, output):
     target = TARGET_DURATION - .25
     speed = raw / target
     if not .72 <= speed <= 1.45:
-        raise RuntimeError(f"Narration {raw:.1f}s cannot fit 30s at a natural tempo; choose another story.")
+        raise RuntimeError(f"Narration {raw:.1f}s cannot fit {TARGET_DURATION:.0f}s at a natural tempo; choose another story.")
     source = output / "narration.mp3"
     temp = output / "narration_fitted.mp3"
     subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
@@ -88,29 +91,30 @@ def fit_narration(timing, output):
     for section in timing["sections"] + timing["words"]:
         for key in ("start", "end"):
             section[key] = round(min(TARGET_DURATION, section[key] / speed), 3)
-    timing.update(duration_seconds=TARGET_DURATION, target_seconds=[30, 30], within_target=True,
+    timing.update(duration_seconds=TARGET_DURATION, target_seconds=[TARGET_SECONDS, TARGET_SECONDS], within_target=True,
                   raw_duration_seconds=raw, tempo_factor=speed)
     write_json(output / "word_timings.json", timing)
     (output / "captions.srt").write_text(captions_srt(timing["words"]), encoding="utf-8")
     return timing
 
 
-def compact_script(script):
-    # Preserve whole source sentences and their caveats. Shorten only when
-    # the first complete script exceeds the natural 30-second pace.
-    from explainer.phase1 import split_sentences
-    for section in script["sections"]:
-        if section["role"] == "explanation":
-            sentences = split_sentences(section["text"])
-            if len(sentences) > 1 and len(sentences[0].split()) >= 12:
-                section["text"] = " ".join(sentences[:-1])
-                script["script"] = " ".join(s["text"] for s in script["sections"])
-                script["estimated_words"] = len(script["script"].split())
-                return True
-    return False
+def check_publish_story(story):
+    from fetch_news import parse_date, MAX_AGE_HOURS
+    stamp = parse_date(story.get("published", ""))
+    age = datetime.now(timezone.utc).timestamp() - stamp
+    if not stamp or not 0 <= age <= MAX_AGE_HOURS * 3600:
+        raise ValueError("Only recent source-dated news can be published automatically")
+    url = urlsplit(story.get("source_url", ""))
+    host = url.hostname or ""
+    domains = {"Dainik Jagran": "jagran.com", "NDTV Hindi": "ndtv.in", "Live Hindustan": "livehindustan.com"}
+    domain = domains.get(story.get("publisher"))
+    if not domain or not (host == domain or host.endswith("." + domain)):
+        raise ValueError("Source does not match an approved news publisher")
+    if url.scheme not in {"http", "https"}:
+        raise ValueError("Invalid source URL")
 
 
-def run(input_path, output, *, speech=None):
+def run(input_path, output, *, speech=None, publish_ready=False):
     # Do not leave stale video or narration in a failed generation directory.
     output.mkdir(parents=True, exist_ok=True)
     for p in output.iterdir():
@@ -120,15 +124,14 @@ def run(input_path, output, *, speech=None):
         elif p.is_file() and p.name.startswith("scene_") and p.suffix == ".jpg":
             p.unlink()
     story, photo, script = validate_story(json.loads(input_path.read_text(encoding="utf-8")))
+    if publish_ready:
+        check_publish_story(story)
+    script = make_20s_script(story)
     kwargs = {"speech": speech} if speech is not None else {}
     timing = asyncio.run(render_voiceover(script, output, VOICE, **kwargs))
-    for _ in range(2):
-        if timing["duration_seconds"] <= (TARGET_DURATION - .25) * 1.45 or not compact_script(script):
-            break
-        timing = asyncio.run(render_voiceover(script, output, VOICE, **kwargs))
     timing = fit_narration(timing, output)
     duration = timing["duration_seconds"]
-    script["target_seconds"] = [30, 30]
+    script["target_seconds"] = [TARGET_SECONDS, TARGET_SECONDS]
     write_json(output / "script.json", script)
     (output / "script.txt").write_text("\n\n".join(s["text"] for s in script["sections"])+"\n",encoding="utf-8")
     scenes = scenes_for(script,timing,False)
@@ -143,8 +146,8 @@ def run(input_path, output, *, speech=None):
         "photo": {key:story.get(key) for key in story if key.startswith("image_")},
         "photo_treatment":"Crop, pan and cool color grade; verify original scene and license before publication." if photo else "Original source-facts graphic; not a photograph.",
         "music":"Original synthesized ambient bed. Review narration, photo and script before any upload."})
-    write_json(output/"build_report.json",{"mode":"live_news_preview","publish_allowed":False,
-        "duration":duration,"target_duration":[30,30],"visual_type":story.get("visual_type","licensed_photo"),"within_target":timing["within_target"],
+    write_json(output/"build_report.json",{"mode":"production_20s" if publish_ready else "live_news_preview","publish_allowed":publish_ready,
+        "duration":duration,"target_duration":[TARGET_SECONDS,TARGET_SECONDS],"visual_type":story.get("visual_type","licensed_photo"),"within_target":timing["within_target"],
         "scenes":scenes,"video":video_info})
     print(f"One-news cinematic preview created: {video_path} ({duration:.2f}s)")
 
@@ -152,8 +155,9 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--input", type=Path,default=ROOT/"data"/"news_data.json")
     p.add_argument("--output",type=Path,default=ROOT/"output"/"explainer_live_preview")
+    p.add_argument("--publish-ready",action="store_true",help="Validate source age and publisher for scheduled publishing.")
     args=p.parse_args()
-    run(args.input,args.output)
+    run(args.input,args.output,publish_ready=args.publish_ready)
 
 if __name__=="__main__":
     main()

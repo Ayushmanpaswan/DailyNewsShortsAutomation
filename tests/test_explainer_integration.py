@@ -53,18 +53,18 @@ class IntegrationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_story({"news":[dict(story,image="fake.jpg")]})
 
-    def test_fit_30s_checks_natural_tempo_and_scales_word_boundaries(self):
+    def test_fit_20s_checks_natural_tempo_and_scales_word_boundaries(self):
         import subprocess, shutil
         if not shutil.which("ffmpeg"):
             self.skipTest("requires FFmpeg")
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)
-            subprocess.run(["ffmpeg","-v","error","-y","-f","lavfi","-i","sine=frequency=330:duration=33","-c:a","libmp3lame",str(path/"narration.mp3")],check=True)
-            timing={"duration_seconds":33,"words":[{"role":"hook","text":"जांच","start":2,"end":3}],
-                    "sections":[{"role":"hook","start":0,"end":33}]}
+            subprocess.run(["ffmpeg","-v","error","-y","-f","lavfi","-i","sine=frequency=330:duration=23","-c:a","libmp3lame",str(path/"narration.mp3")],check=True)
+            timing={"duration_seconds":23,"words":[{"role":"hook","text":"जांच","start":2,"end":3}],
+                    "sections":[{"role":"hook","start":0,"end":23}]}
             fit_narration(timing,path)
-            self.assertEqual(timing["duration_seconds"],30)
-            self.assertAlmostEqual(timing["words"][0]["start"],2*29.75/33,places=2)
+            self.assertEqual(timing["duration_seconds"],20)
+            self.assertAlmostEqual(timing["words"][0]["start"],2*19.75/23,places=2)
             self.assertTrue((path/"captions.srt").exists())
             with self.assertRaises(RuntimeError):
                 fit_narration(dict(timing,duration_seconds=70),path)
