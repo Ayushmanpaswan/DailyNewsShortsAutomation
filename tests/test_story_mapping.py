@@ -19,6 +19,10 @@ class StoryMappingTests(unittest.TestCase):
         self.assertIn("AIIMS hospital", mapping["queries"])
         self.assertIn("AIIMS vaccination", mapping["queries"])
 
+    def test_city_name_is_not_a_fire_event(self):
+        mapping = story_mapping({"headline": "आगरा में नई योजना", "detail": "आगरा की जानकारी"})
+        self.assertNotIn("fire", mapping["context_terms"])
+
     def test_missing_sides_are_auditable(self):
         entity_only = story_mapping({"headline": "राहुल गांधी ने बयान दिया", "detail": "नई दिल्ली में पत्रकारों से बात की।"})
         self.assertEqual(entity_only["status"], "rejected")
@@ -142,3 +146,4 @@ class StoryMappingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

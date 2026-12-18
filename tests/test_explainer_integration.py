@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from PIL import Image
 import fetch_news
-from explainer.integrated import validate_story, generate_metadata
+from explainer.integrated import validate_story, generate_metadata, fit_narration
 from explainer.phase2 import scenes_for, caption_groups
 from explainer.cinematic import CinematicRenderer
 
@@ -39,6 +39,36 @@ class IntegrationTests(unittest.TestCase):
             for t in (.2,8.5,16.2,24.6):
                 self.assertEqual(renderer.frame(t).size,(1080,1920))
 
+    def test_original_graphic_has_no_claim_of_photography(self):
+        story=dict(SAMPLE, **fetch_news.original_graphic_fields())
+        _,photo,script=validate_story({"news":[story]})
+        self.assertIsNone(photo)
+        self.assertEqual(script["story"]["visual_type"],"original_graphic")
+        self.assertIn("घटना की फोटो नहीं",generate_metadata(Path("."),story)["image_credits"][0])
+        roles=["hook","reveal","explanation","ending"]
+        timing={"duration_seconds":30,"sections":[{"role":role,"start":i*7.5,"end":(i+1)*7.5} for i,role in enumerate(roles)],
+                "words":[{"role":role,"text":"परीक्षण","start":i*7.5+.1,"end":i*7.5+.5} for i,role in enumerate(roles)]}
+        renderer=CinematicRenderer(script,timing,{},False,scenes_for(script,timing,False),caption_groups(timing["words"]))
+        self.assertEqual(renderer.frame(12).size,(1080,1920))
+        with self.assertRaises(ValueError):
+            validate_story({"news":[dict(story,image="fake.jpg")]})
+
+    def test_fit_20s_checks_natural_tempo_and_scales_word_boundaries(self):
+        import subprocess, shutil
+        if not shutil.which("ffmpeg"):
+            self.skipTest("requires FFmpeg")
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)
+            subprocess.run(["ffmpeg","-v","error","-y","-f","lavfi","-i","sine=frequency=330:duration=23","-c:a","libmp3lame",str(path/"narration.mp3")],check=True)
+            timing={"duration_seconds":23,"words":[{"role":"hook","text":"जांच","start":2,"end":3}],
+                    "sections":[{"role":"hook","start":0,"end":23}]}
+            fit_narration(timing,path)
+            self.assertEqual(timing["duration_seconds"],20)
+            self.assertAlmostEqual(timing["words"][0]["start"],2*19.75/23,places=2)
+            self.assertTrue((path/"captions.srt").exists())
+            with self.assertRaises(RuntimeError):
+                fit_narration(dict(timing,duration_seconds=70),path)
+
     def test_explainer_fetch_one_and_no_history(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);data=root/"data";data.mkdir()
@@ -64,3 +94,4 @@ class IntegrationTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+

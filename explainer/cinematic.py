@@ -2,6 +2,7 @@
 import bisect
 import math
 from functools import lru_cache
+import re
 
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps
 
@@ -58,6 +59,7 @@ class CinematicRenderer:
         self.groups=caption_groups;self.group_starts=[g[0]["start"] for g in self.groups]
         self.duration=timing["duration_seconds"]
         self.photos={}
+        self.is_graphic=not photos
         for key,path in photos.items():
             with Image.open(path) as original:
                 self.photos[key]=ImageOps.exif_transpose(original).convert("RGBA")
@@ -115,7 +117,7 @@ class CinematicRenderer:
         text_block(d,"NA",(58,61,120,119),30,WHITE,"center",True,False)
         draw_line(d,"NEWS & AWARENESS",144,91,36,True,WHITE,True)
         draw_line(d,"EXPLAINER",146,123,20,True,GOLD)
-        date="2023  /  ARCHIVE" if self.demo else "NEWS UPDATE"
+        date="2023  /  ARCHIVE" if self.demo or self.script["story"].get("category") == "ऐतिहासिक विज्ञान" else "NEWS UPDATE"
         draw_line(d,date,1024-measure(date,24,True),91,24,True,WHITE)
         d.line((56,159,1024,159),fill="#bda474",width=2)
         return img
@@ -198,15 +200,88 @@ class CinematicRenderer:
         d=ImageDraw.Draw(img)
         if self.demo:
             description="ISRO / GODL-India • प्रज्ञान रोवर का चित्र" if key=="rover" else "ISRO / GODL-India • विक्रम लैंडर की ऐतिहासिक फोटो"
+        elif self.is_graphic:
+            description="मूल व्याख्यात्मक ग्राफिक • घटना की फोटो नहीं"
         else:
             story=self.script["story"]
             # Long Commons license URLs belong in the accompanying attribution
             # report and video description, not an unreadably tiny footer.
             author=shorten(story.get("image_author") or "मूल लाइसेंस धारक", 38)
             license_name=shorten(story.get("image_license") or "लाइसेंस देखें", 30)
-            description=f"फोटो: {author} • {license_name}"
+            description=f"संदर्भ फोटो: {author} • {license_name}"
         text_block(d,description,(56,0,1024,65),26,MID,"center",False,False)
         text_block(d,"@news_and_awareness",(56,68,1024,132),35,WHITE,"center",True,False)
+        return img
+
+    @lru_cache(maxsize=10)
+    def graphic(self,index):
+        """A designed, source-derived editorial scene, never a substitute photo."""
+        img=Image.new("RGBA",(W,960),(0,0,0,0))
+        d=ImageDraw.Draw(img)
+        for x in range(60,1040,80):
+            d.line((x,20,x,890),fill="#203248",width=1)
+        for y in range(20,890,80):
+            d.line((60,y,1020,y),fill="#203248",width=1)
+        d.rounded_rectangle((60,55,1020,842),radius=40,fill="#101e30",outline="#4c637a",width=2)
+        d.rectangle((60,110,70,780),fill=RED)
+        story=self.script["story"]
+        role=("hook","reveal","explanation","ending")[min(index,3)]
+        sections={x["role"]:x["text"] for x in self.script["sections"]}
+        headline=story["headline"]
+        is_road=bool(re.search(r"एक्सप्रेसवे|हाईवे|सड़क|राजमार्ग",headline))
+        is_rail=bool(re.search(r"बुलेट ट्रेन|रेलवे|मेट्रो|रेलमार्ग",headline))
+        if is_road or is_rail:
+            # Each scene has its own source-aligned visual. Any number or
+            # location displayed must occur explicitly in the selected source.
+            for y in range(280,680,35):
+                d.line((110,y,970,y),fill="#1d3046",width=1)
+            length=re.search(r"(\d{2,4})\s*(?:KM|किमी|किलोमीटर)\s*(?:हिस्सा|कुल|भाग)?\s*(?:खुला|चालू)",headline,re.I)
+            year=re.search(r"(?<!\d)(20\d{2})(?!\d)", headline)
+            fact=sections["explanation"]
+            has_pair=is_road and "गुजरात" in fact and "मध्य प्रदेश" in fact and "कनेक्टिविटी" in fact
+            if index==1 and length:
+                text_block(d,length.group(1)+" किमी",(100,195,980,475),160,WHITE,"center",True)
+                text_block(d,"रिपोर्ट में चालू हिस्सा",(100,485,980,615),62,GOLD,"center",True)
+                label="आंकड़ा स्रोत की रिपोर्ट से"
+            elif index==2 and has_pair:
+                for label_text,x0,x1 in (("गुजरात",110,510),("मध्य प्रदेश",570,970)):
+                    d.rounded_rectangle((x0,285,x1,525),radius=24,fill="#20394e",outline="#7891aa",width=3)
+                    text_block(d,label_text,(x0+16,300,x1-16,510),55,WHITE,"center",True)
+                d.line((515,405,565,405),fill=GOLD,width=7)
+                text_block(d,"संपर्क बेहतर होने की उम्मीद",(110,550,970,650),56,GOLD,"center",True)
+                label="संबंध का चित्रण • भौगोलिक मानचित्र नहीं"
+            elif index==3 and year:
+                text_block(d,year.group(1),(100,185,980,465),175,WHITE,"center",True)
+                text_block(d,"रिपोर्ट में संभावित समय",(110,490,970,610),56,GOLD,"center",True)
+                label="समय की पुष्टि आधिकारिक स्रोत से करें"
+            else:
+                if is_road:
+                    d.polygon([(440,275),(640,275),(940,680),(140,680)],fill="#26374a",outline="#8095ad",width=3)
+                    for cx in (505,575):
+                        for y in range(315,680,64):
+                            k=(y-275)/405
+                            dx=(cx-540)*(1+k*2)
+                            d.line((540+dx,y,540+dx*1.12,y+35),fill="#f8d170",width=5)
+                else:
+                    for x in (400,680):
+                        d.line((540+(x-540)*.30,275,x,680),fill="#a0b1c3",width=8)
+                    for y in range(300,680,37):
+                        k=(y-275)/405
+                        d.line((540-150*k,y,540+150*k,y),fill="#576e81",width=6)
+                topic="सड़क संपर्क" if is_road else "रेल संपर्क"
+                text_block(d,topic,(110,115,970,240),88,WHITE,"center",True)
+                label="प्रतीकात्मक ग्राफिक • वास्तविक मार्ग नहीं"
+            text_block(d,label,(110,688,970,735),27,GOLD,"center",False)
+        else:
+            # Show a source-topic highlight rather than copying the headline
+            # into both the hero panel and headline overlay on the same screen.
+            context=sections[role] if index==2 else headline
+            if index==2:
+                context=context.split("।")[0]+"।"
+            text_block(d,shorten(context,140),(105,220,965,695),78,WHITE,"left",True)
+            text_block(d,"स्रोत पर आधारित",(105,110,970,205),42,GOLD,"left",True)
+        d.line((108,740,970,740),fill="#607287",width=2)
+        text_block(d,"स्रोत: "+story["publisher"],(108,750,970,826),32,MID,"left",False)
         return img
 
     def frame(self,t):
@@ -216,7 +291,11 @@ class CinematicRenderer:
         p=eased((t-start)/max(.1,end-start))
         elapsed=t-start
         frame=self.base(index).copy()
-        if key=="rover" and self.rover_base is not None:
+        if self.is_graphic:
+            panel=self.graphic(index)
+            offset=round((1-eased(elapsed/.45))*30)
+            frame.paste(panel,(0,185+offset),panel)
+        elif key=="rover" and self.rover_base is not None:
             # Pan a genuine technical diagram as a floating visual on a studio background.
             z=.94+.09*p
             size=(int(self.rover_base.width*z),int(self.rover_base.height*z))
@@ -263,3 +342,4 @@ class CinematicRenderer:
             sweep=round(970*eased(elapsed/.28))
             d.line((55,159,55+sweep,159),fill="#ffd77c",width=5)
         return frame
+

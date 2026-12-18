@@ -1,9 +1,6 @@
 name: Explainer Phase 2 video preview (no publishing)
 
 on:
-  push:
-    branches:
-      - explainer-phase-1
   workflow_dispatch:
 
 permissions:
@@ -46,3 +43,4 @@ jobs:
             output/explainer_video_preview/
           if-no-files-found: warn
           retention-days: 7
+

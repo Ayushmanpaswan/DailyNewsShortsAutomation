@@ -1,3 +1,20 @@
+# Active single-story 20-second explainer
+
+Run `python main.py` for a local non-publishing preview. The production Actions
+workflow uses the same renderer with source-date and publisher validation.
+The 20-second narration is fitted using pitch-preserving FFmpeg tempo adjustment
+within a bounded range, never cutting off words. If fresh facts or a reasonable
+narration are unavailable, it fails without publishing.
+
+Photo-first: strict licensed-image selection, then clearly labeled
+source-derived original graphics if no photo qualifies. A 1080x1920 H.264/AAC
+MP4 is verified by ffprobe, including duration, before publication.
+
+The older historical prototype commands in the development notes below are not
+the active production flow.
+
+---
+
 # One-news explainer — Phase 1 preview
 
 Separate, non-publishing prototype. The main daily-news workflow, two-story video,
@@ -97,3 +114,15 @@ RSS availability, image relevance, reuse terms and voice-service availability
 must be confirmed; the selected image is not visual verification of an event.
 The script is rule-based and must be reviewed for source accuracy and naturalness
 before enabling public scheduled uploads.
+
+
+
+### Exact 30-second preview
+The live preview tries up to eight fresh, eligible stories for a strict licensed
+source-photo match. If all fail, it renders a plainly labeled original text
+graphic from the selected RSS story instead of borrowing an unrelated photo.
+No requirement for freshness or adequate source details is bypassed. The preview
+fits the voiceover with a bounded, pitch-preserving FFmpeg tempo change, updates
+word and scene timings together, and checks the final 30-second H.264/AAC file.
+If it cannot fit naturally, the preview fails closed. The workflow can then build
+a clearly historical, source-backed Chandrayaan-3 sample. Neither mode publishes.

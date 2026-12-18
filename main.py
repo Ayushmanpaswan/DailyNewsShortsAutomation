@@ -19,15 +19,9 @@ def main():
                         help="Generate a non-publishing single-news cinematic preview.")
     args = parser.parse_args()
     try:
-        if args.explainer:
-            run_step("Step 1: Select one news story with sufficient source detail", "fetch_news.py", "--explainer")
-            run_step("Step 2: Generate Hindi narration, subtitles and cinematic preview", "-m", "explainer.integrated")
-            result = BASE_DIR / "output" / "explainer_live_preview" / "explainer_preview.mp4"
-        else:
-            run_step("Step 1: Fetching news", "fetch_news.py")
-            run_step("Step 2: Generating posters", "poster_generator.py")
-            run_step("Step 3: Creating video", "make_video.py")
-            result = BASE_DIR / "output" / "daily_news_short.mp4"
+        run_step("Step 1: Select one fresh source story with licensed photo or original graphic", "fetch_news.py", "--explainer")
+        run_step("Step 2: Generate 20-second Hindi cinematic news preview", "-m", "explainer.integrated")
+        result = BASE_DIR / "output" / "explainer_live_preview" / "explainer_preview.mp4"
         print("\nSUCCESS! Video creation completed.")
         print(result)
     except Exception as error:
@@ -37,3 +31,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
