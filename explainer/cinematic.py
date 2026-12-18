@@ -231,25 +231,46 @@ class CinematicRenderer:
         is_road=bool(re.search(r"एक्सप्रेसवे|हाईवे|सड़क|राजमार्ग",headline))
         is_rail=bool(re.search(r"बुलेट ट्रेन|रेलवे|मेट्रो|रेलमार्ग",headline))
         if is_road or is_rail:
-            # Original transport schematic. No invented route, footage or location.
+            # Each scene has its own source-aligned visual. Any number or
+            # location displayed must occur explicitly in the selected source.
             for y in range(280,680,35):
                 d.line((110,y,970,y),fill="#1d3046",width=1)
-            if is_road:
-                d.polygon([(440,275),(640,275),(940,680),(140,680)],fill="#26374a",outline="#8095ad",width=3)
-                for cx in (505,575):
-                    for y in range(315,680,64):
-                        k=(y-275)/405
-                        dx=(cx-540)*(1+k*2)
-                        d.line((540+dx,y,540+dx*1.12,y+35),fill="#f8d170",width=5)
+            length=re.search(r"(\d{2,4})\s*(?:KM|किमी|किलोमीटर)\s*(?:हिस्सा|कुल|भाग)?\s*(?:खुला|चालू)",headline,re.I)
+            year=re.search(r"(?<!\d)(20\d{2})(?!\d)", headline)
+            fact=sections["explanation"]
+            has_pair=is_road and "गुजरात" in fact and "मध्य प्रदेश" in fact and "कनेक्टिविटी" in fact
+            if index==1 and length:
+                text_block(d,length.group(1)+" किमी",(100,195,980,475),160,WHITE,"center",True)
+                text_block(d,"रिपोर्ट में चालू हिस्सा",(100,485,980,615),62,GOLD,"center",True)
+                label="आंकड़ा स्रोत की रिपोर्ट से"
+            elif index==2 and has_pair:
+                for label_text,x0,x1 in (("गुजरात",110,510),("मध्य प्रदेश",570,970)):
+                    d.rounded_rectangle((x0,285,x1,525),radius=24,fill="#20394e",outline="#7891aa",width=3)
+                    text_block(d,label_text,(x0+16,300,x1-16,510),55,WHITE,"center",True)
+                d.line((515,405,565,405),fill=GOLD,width=7)
+                text_block(d,"संपर्क बेहतर होने की उम्मीद",(110,550,970,650),56,GOLD,"center",True)
+                label="संबंध का चित्रण • भौगोलिक मानचित्र नहीं"
+            elif index==3 and year:
+                text_block(d,year.group(1),(100,185,980,465),175,WHITE,"center",True)
+                text_block(d,"रिपोर्ट में संभावित समय",(110,490,970,610),56,GOLD,"center",True)
+                label="समय की पुष्टि आधिकारिक स्रोत से करें"
             else:
-                for x in (400,680):
-                    d.line((540+(x-540)*.30,275,x,680),fill="#a0b1c3",width=8)
-                for y in range(300,680,37):
-                    k=(y-275)/405
-                    d.line((540-150*k,y,540+150*k,y),fill="#576e81",width=6)
-            topic="सड़क संपर्क" if is_road else "रेल संपर्क"
-            text_block(d,topic,(110,115,970,240),88,WHITE,"center",True)
-            label="प्रतीकात्मक ग्राफिक • वास्तविक मार्ग नहीं"
+                if is_road:
+                    d.polygon([(440,275),(640,275),(940,680),(140,680)],fill="#26374a",outline="#8095ad",width=3)
+                    for cx in (505,575):
+                        for y in range(315,680,64):
+                            k=(y-275)/405
+                            dx=(cx-540)*(1+k*2)
+                            d.line((540+dx,y,540+dx*1.12,y+35),fill="#f8d170",width=5)
+                else:
+                    for x in (400,680):
+                        d.line((540+(x-540)*.30,275,x,680),fill="#a0b1c3",width=8)
+                    for y in range(300,680,37):
+                        k=(y-275)/405
+                        d.line((540-150*k,y,540+150*k,y),fill="#576e81",width=6)
+                topic="सड़क संपर्क" if is_road else "रेल संपर्क"
+                text_block(d,topic,(110,115,970,240),88,WHITE,"center",True)
+                label="प्रतीकात्मक ग्राफिक • वास्तविक मार्ग नहीं"
             text_block(d,label,(110,688,970,735),27,GOLD,"center",False)
         else:
             # Show a source-topic highlight rather than copying the headline

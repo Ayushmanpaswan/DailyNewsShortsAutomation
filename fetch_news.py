@@ -61,7 +61,7 @@ RSS_FEEDS = [
     ("Live Hindustan", "भारत", "https://api.livehindustan.com/feeds/rss/national/rssfeed.xml"),
     ("Live Hindustan", "उत्तर प्रदेश", "https://api.livehindustan.com/feeds/rss/uttar-pradesh/rssfeed.xml"),
     ("NDTV Hindi", "भारत", "https://feeds.feedburner.com/ndtvkhabar-latest"),
-    ("NDTV Hindi", "विश्व", "https://feeds.feedburner.com/ndtvkhabar-india"),
+    ("NDTV Hindi", "भारत", "https://feeds.feedburner.com/ndtvkhabar-india"),
     ("Dainik Jagran", "भारत", "http://rss.jagran.com/rss/news/national.xml"),
     ("Dainik Jagran", "उत्तर प्रदेश", "http://rss.jagran.com/local/uttar-pradesh/lucknow-city.xml"),
 ]
