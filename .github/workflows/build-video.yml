@@ -2,6 +2,12 @@ name: Build and publish Daily News Shorts
 
 on:
   workflow_dispatch:
+    inputs:
+      auth_only:
+        description: "Check both credentials without generating or uploading a video"
+        type: boolean
+        default: true
+        required: true
   # Explicit publish requests only; ordinary code/test pushes never publish.
   push:
     branches: [main]
@@ -31,7 +37,32 @@ permissions:
   contents: read
 
 jobs:
+  authentication-check:
+    if: github.event_name == 'workflow_dispatch' && inputs.auth_only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install authentication dependencies
+        id: deps
+        run: python -m pip install -r requirements.txt
+      - name: Check YouTube OAuth (no upload)
+        env:
+          YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
+        run: python publisher_auth.py youtube
+      - name: Check Facebook Page identity (no upload)
+        if: always() && steps.deps.outcome == 'success'
+        env:
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          FB_PAGE_ACCESS_TOKEN: ${{ secrets.FB_PAGE_ACCESS_TOKEN }}
+          FB_EXPECTED_USERNAME: newsandawarenesstez
+        run: python publisher_auth.py facebook
+
   build-and-publish:
+    if: github.event_name != 'workflow_dispatch' || !inputs.auth_only
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -80,47 +111,7 @@ jobs:
         id: youtube_auth
         env:
           YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
-        shell: python
-        run: |
-          import json
-          import os
-          from pathlib import Path
-          from google.auth.transport.requests import Request
-          from google.oauth2.credentials import Credentials
-
-          token_json = os.environ.get("YOUTUBE_TOKEN_JSON", "")
-          if not token_json.strip():
-              raise SystemExit("Missing GitHub Actions secret YOUTUBE_TOKEN_JSON.")
-
-          token_path = Path("token.json")
-          try:
-              token_data = json.loads(token_json)
-          except json.JSONDecodeError as exc:
-              raise SystemExit("YOUTUBE_TOKEN_JSON is not valid JSON. Re-authorize YouTube and replace the secret.") from exc
-
-          if not token_data.get("refresh_token"):
-              raise SystemExit("YOUTUBE_TOKEN_JSON has no refresh_token. Re-authorize YouTube locally and replace the secret.")
-
-          token_path.write_text(token_json, encoding="utf-8")
-          credentials = Credentials.from_authorized_user_file(
-              str(token_path),
-              ["https://www.googleapis.com/auth/youtube.upload"],
-          )
-          try:
-              credentials.refresh(Request())
-          except Exception as exc:
-              raise SystemExit(
-                  "YouTube OAuth preflight failed before upload. "
-                  "The refresh token may be expired, revoked, or mismatched with the OAuth client. "
-                  "Run python reauthorize_youtube.py locally, then update YOUTUBE_TOKEN_JSON. "
-                  f"Google error type: {type(exc).__name__}"
-              ) from exc
-
-          if not credentials.valid:
-              raise SystemExit("YouTube OAuth preflight did not produce valid credentials.")
-
-          token_path.write_text(credentials.to_json(), encoding="utf-8")
-          print("YouTube OAuth preflight passed; refreshed token saved for this run.")
+        run: python publisher_auth.py youtube --save-youtube-token
 
       - name: Publish verified 20-second short to YouTube
         id: youtube
