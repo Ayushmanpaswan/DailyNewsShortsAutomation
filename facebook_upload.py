@@ -33,7 +33,7 @@ def load_metadata():
 def verify_page(page_id, page_token, expected_username):
     """Fail closed if the configured token is not for the requested Page."""
     if not expected_username:
-        return
+        raise RuntimeError("Expected Facebook Page username is required; no upload attempted.")
     try:
         response = requests.get(
             f"https://graph.facebook.com/{GRAPH_API_VERSION}/me",
@@ -44,9 +44,16 @@ def verify_page(page_id, page_token, expected_username):
         result = response.json()
     except (requests.RequestException, ValueError):
         raise RuntimeError("Facebook Page identity could not be verified; no upload attempted.") from None
-    if not response.ok or str(result.get("id", "")) != page_id:
-        code = result.get("error", {}).get("code")
-        raise RuntimeError(f"Facebook token is invalid or belongs to a different Page (code {code}); no upload attempted.")
+    if not isinstance(result, dict):
+        raise RuntimeError("Unexpected Facebook Page response; no upload attempted.")
+    if not response.ok:
+        error = result.get("error", {})
+        code = error.get("code")
+        if code == 190:
+            raise RuntimeError("Facebook OAuth code 190: Page access token is invalid or expired. Replace FB_PAGE_ACCESS_TOKEN; no upload attempted.")
+        raise RuntimeError(f"Facebook Page verification failed (HTTP {response.status_code}, code {code}); no upload attempted.")
+    if str(result.get("id", "")) != page_id:
+        raise RuntimeError("Facebook Page ID does not match FB_PAGE_ID; no upload attempted.")
     username = str(result.get("username", "")).strip().casefold()
     link_handle = urlsplit(str(result.get("link", ""))).path.strip("/").casefold()
     if expected_username.casefold() not in {username, link_handle}:
@@ -69,7 +76,6 @@ def main():
     title, description = load_metadata()
     endpoint = f"{GRAPH_VIDEO_BASE}/{GRAPH_API_VERSION}/{page_id}/videos"
     form_data = {
-        "access_token": page_token,
         "title": title,
         "description": description,
         "published": "true",
@@ -81,6 +87,7 @@ def main():
             response = requests.post(
                 endpoint,
                 data=form_data,
+                headers={"Authorization": f"Bearer {page_token}"},
                 files={"source": (VIDEO_FILE.name, video, "video/mp4")},
                 timeout=(30, 600),
             )
