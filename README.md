@@ -18,9 +18,7 @@ The video, captions, narration, credits and metadata are in
 `output/explainer_live_preview/`.
 
 ## Publishing
-The existing GitHub Actions schedule is retained. Workflow dispatch or an
-explicit main-branch change to `data/publish_request.txt` also initiates a
-single publish run. Ordinary pushes do not publish. The workflow fetches one
+The existing GitHub Actions schedule is retained. Manual workflow dispatch defaults to authentication-only (no publishing). Only explicitly turning off auth_only or changing the main-branch publish request file requests publication. Ordinary pushes do not publish. The workflow fetches one
 fresh eligible story, validates source and 20-second media, and attempts YouTube
 and Facebook independently with existing secrets. Facebook also verifies that
 the Page token belongs to the configured requested Page. If neither upload is
@@ -37,3 +35,11 @@ python -m unittest discover -s tests -v
 ```
 
 See [explainer/README.md](explainer/README.md) for historical development notes.
+
+## Recover expired credentials without uploading
+
+1. In Google Auth Platform → Audience, verify whether the external OAuth app is in Testing. Testing authorizations can expire after seven days. If appropriate for your app, use In production and complete any required consent/verification before obtaining a fresh token.
+2. Locally, run `python reauthorize_youtube.py`, select the intended YouTube channel, and grant offline access. Replace the repository Actions secret `YOUTUBE_TOKEN_JSON` with the full new token.json directly in GitHub Settings. Never paste it into chat or commit it.
+3. In Meta Graph API Explorer, select the correct app and authorized Page, obtain a valid Page access token with the required Page permissions (including pages_manage_posts and pages_read_engagement), and verify it belongs to newsandawarenesstez. Replace FB_PAGE_ACCESS_TOKEN and verify the numeric FB_PAGE_ID in GitHub Actions secrets. A code 190 means the current OAuth token is invalid.
+4. In Actions → Build and publish Daily News Shorts → Run workflow, keep auth_only checked. The independent checks refresh YouTube OAuth and verify Facebook Page identity, without media generation or posting. This does not prove upload permissions or publication success.
+5. Only explicitly disable auth_only for a manual public upload after reviewing and approving publication. Existing scheduled jobs continue on their normal schedule.
