@@ -1,5 +1,6 @@
 """Source-grounded one-news narration preview. Never uploads to social media."""
 import argparse
+import array
 import asyncio
 import html
 import json
@@ -15,14 +16,48 @@ DEFAULT_OUTPUT = ROOT / "output" / "explainer_preview"
 VOICE = "hi-IN-MadhurNeural"
 TICKS_PER_SECOND = 10_000_000
 SAMPLE_RATE = 24000
-GAP_MS = 110
+GAP_MS = 140
+SECTION_GAPS_MS = {"hook": 180, "reveal": 130, "explanation": 160}
+FADE_MS = 10
 TARGET_SECONDS = (30, 45)
 PROFILES = {
-    "hook": {"rate": "+0%", "pitch": "+0Hz", "volume": "+6%"},
-    "reveal": {"rate": "+2%", "pitch": "+0Hz", "volume": "+0%"},
-    "explanation": {"rate": "+3%", "pitch": "+0Hz", "volume": "+0%"},
-    "ending": {"rate": "+0%", "pitch": "+0Hz", "volume": "+0%"},
+    "hook": {"rate": "+0%", "pitch": "+0Hz", "volume": "+2%"},
+    "reveal": {"rate": "+0%", "pitch": "+0Hz", "volume": "+0%"},
+    "explanation": {"rate": "+1%", "pitch": "-1Hz", "volume": "+0%"},
+    "ending": {"rate": "-2%", "pitch": "+0Hz", "volume": "+0%"},
 }
+VOICE_MASTER_FILTER = (
+    "aresample=48000,"
+    "highpass=f=85,"
+    "equalizer=f=170:t=q:w=1.2:g=2.5,"
+    "equalizer=f=3200:t=q:w=1.4:g=1.5,"
+    "equalizer=f=6500:t=q:w=1.5:g=-2.5,"
+    "acompressor=threshold=-18dB:ratio=2.5:attack=15:release=140:makeup=2,"
+    "alimiter=limit=0.95:latency=1"
+)
+
+
+def prepare_tts_text(value):
+    """Normalize punctuation and common abbreviations for natural Hindi TTS speech."""
+    text = " ".join(str(value or "").split()).strip()
+    text = re.sub(r"\s*[|—–]\s*", ", ", text)
+    text = re.sub(r"\b(\d+(?:[.,]\d+)?)\s*(?:KM|km)\b", r"\1 किलोमीटर", text)
+    text = re.sub(r"\bCM\b", "सीएम", text)
+    text = re.sub(r"\bPM\b", "पीएम", text)
+    return text
+
+
+def _apply_edge_fades(pcm_bytes, sample_rate=SAMPLE_RATE, fade_ms=FADE_MS):
+    """Apply short edge fades to prevent hard splices between synthesized segments."""
+    samples = array.array("h")
+    samples.frombytes(pcm_bytes)
+    fade_samples = min(len(samples) // 2, sample_rate * fade_ms // 1000)
+    if fade_samples > 0:
+        for idx in range(fade_samples):
+            gain = idx / fade_samples
+            samples[idx] = round(samples[idx] * gain)
+            samples[-1 - idx] = round(samples[-1 - idx] * gain)
+    return samples.tobytes()
 
 
 def clean(value):
@@ -213,14 +248,15 @@ async def render_voiceover(script, output, voice, speech=synthesize):
             joined.setparams((1, 2, SAMPLE_RATE, 0, "NONE", "not compressed"))
             for i, section in enumerate(script["sections"]):
                 mp3, wav = tmp / f"{i}.mp3", tmp / f"{i}.wav"
-                words = await speech(section["text"], section["voice_profile"], voice, mp3)
+                spoken_text = prepare_tts_text(section["text"])
+                words = await speech(spoken_text, section["voice_profile"], voice, mp3)
                 ffmpeg("-i", mp3, "-ac", "1", "-ar", SAMPLE_RATE, "-c:a", "pcm_s16le", wav)
                 start = total_frames / SAMPLE_RATE
                 with wave.open(str(wav), "rb") as source:
                     frames = source.getnframes()
                     if frames <= SAMPLE_RATE // 10:
                         raise RuntimeError(f"Empty audio for {section['role']}")
-                    joined.writeframes(source.readframes(frames))
+                    joined.writeframes(_apply_edge_fades(source.readframes(frames)))
                 total_frames += frames
                 end = total_frames / SAMPLE_RATE
                 for word in words:
@@ -231,14 +267,15 @@ async def render_voiceover(script, output, voice, speech=synthesize):
                                           "start": round(word_start, 3), "end": round(word_end, 3)})
                 sections.append({"role": section["role"], "start": round(start, 3), "end": round(end, 3)})
                 if i < len(script["sections"]) - 1:
-                    gap_frames = SAMPLE_RATE * GAP_MS // 1000
+                    gap_ms = SECTION_GAPS_MS.get(section["role"], GAP_MS)
+                    gap_frames = SAMPLE_RATE * gap_ms // 1000
                     joined.writeframes(b"\0\0" * gap_frames)
                     total_frames += gap_frames
         if not all_words:
             raise RuntimeError("No word timing metadata; captions cannot be synchronized.")
-        # Final limiter protects the stronger hook from clipping.
+        # Warm vocal EQ, gentle compression, and de-essing reduce synthetic TTS harshness.
         mp3_out = tmp / "narration.mp3"
-        ffmpeg("-i", audio_path, "-af", "alimiter=limit=0.95:latency=1", "-c:a", "libmp3lame", "-b:a", "128k", mp3_out)
+        ffmpeg("-i", audio_path, "-af", VOICE_MASTER_FILTER, "-c:a", "libmp3lame", "-b:a", "192k", mp3_out)
         shutil.copyfile(mp3_out, output / "narration.mp3")
     duration = round(total_frames / SAMPLE_RATE, 3)
     report = {"voice": voice, "duration_seconds": duration, "target_seconds": list(TARGET_SECONDS),

@@ -35,9 +35,11 @@ def make_20s_script(story):
     if base["sensitive"]:
         raise ValueError("Sensitive news is not selected for automated short publication")
     hook = select_short_hook(headline)
-    ending = f"स्रोत {publisher} — आपकी क्या राय है?"
+    ending = f"स्रोत {publisher}, आपकी क्या राय है?"
     reveal = headline
-    budget = 48 - len((hook + " " + reveal + " " + ending).split())
+    fixed_words = len((hook + " " + reveal + " " + ending).split())
+    budget = 48 - fixed_words
+    preferred_budget = 40 - fixed_words
     raw = split_sentences(clean(story["detail"]))
     sentences = []
     dependent = re.compile(r"^(जिससे|इससे|इसके अलावा|वहीं|हालांकि|उसने|उन्होंने|इसके बाद|लेकिन|परंतु)(?=\s|$|[,।.!?])")
@@ -62,8 +64,9 @@ def make_20s_script(story):
             sentences.append(sentence.rstrip("।.!?") + "।")
     if not sentences:
         raise ValueError("No complete non-repetitive source fact fits 20 seconds")
-    # One additional complete sentence, not an invented explanation.
-    explanation = max(sentences, key=lambda sentence: len(sentence.split()))
+    # Prefer a concise fact around ~40 total words so TTS stays near natural 1.0x tempo.
+    preferred = [s for s in sentences if len(s.split()) <= preferred_budget]
+    explanation = max(preferred or sentences, key=lambda sentence: len(sentence.split()))
     sections = [{"role": role, "text": text, "voice_profile": dict(PROFILES[role])}
                 for role, text in zip(("hook","reveal","explanation","ending"),
                                      (hook,reveal,explanation,ending))]
