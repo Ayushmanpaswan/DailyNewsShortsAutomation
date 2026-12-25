@@ -75,23 +75,30 @@ TARGET_DURATION = float(TARGET_SECONDS)
 
 def fit_narration(timing, output):
     # Preserve all spoken words and sync the original boundaries to the new tempo.
-    # A moderate pitch-preserving change is safe; reject unnatural pace.
+    # Avoid time-stretching altogether when duration is already close to 20s.
     raw = timing["duration_seconds"]
     target = TARGET_DURATION - .25
     speed = raw / target
     if not .72 <= speed <= 1.45:
         raise RuntimeError(f"Narration {raw:.1f}s cannot fit {TARGET_DURATION:.0f}s at a natural tempo; choose another story.")
+    skip_tempo = abs(speed - 1.0) <= 0.03
+    applied_speed = 1.0 if skip_tempo else speed
+    audio_filter = (
+        f"aresample=48000,apad,atrim=duration={TARGET_DURATION}"
+        if skip_tempo
+        else f"aresample=48000,atempo={applied_speed:.8f},apad,atrim=duration={TARGET_DURATION}"
+    )
     source = output / "narration.mp3"
     temp = output / "narration_fitted.mp3"
     subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-                    "-i", str(source), "-af", f"atempo={speed:.8f},apad,atrim=duration={TARGET_DURATION}",
-                    "-t", str(TARGET_DURATION), "-c:a", "libmp3lame", "-b:a", "128k", str(temp)], check=True)
+                    "-i", str(source), "-af", audio_filter,
+                    "-t", str(TARGET_DURATION), "-c:a", "libmp3lame", "-b:a", "192k", str(temp)], check=True)
     temp.replace(source)
     for section in timing["sections"] + timing["words"]:
         for key in ("start", "end"):
-            section[key] = round(min(TARGET_DURATION, section[key] / speed), 3)
+            section[key] = round(min(TARGET_DURATION, section[key] / applied_speed), 3)
     timing.update(duration_seconds=TARGET_DURATION, target_seconds=[TARGET_SECONDS, TARGET_SECONDS], within_target=True,
-                  raw_duration_seconds=raw, tempo_factor=speed)
+                  raw_duration_seconds=raw, tempo_factor=applied_speed)
     write_json(output / "word_timings.json", timing)
     (output / "captions.srt").write_text(captions_srt(timing["words"]), encoding="utf-8")
     return timing

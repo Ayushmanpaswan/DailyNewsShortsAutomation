@@ -253,19 +253,17 @@ class Renderer:
 
 
 def make_bed(path, duration, starts):
-    # Original synthesized, non-melodic ambient bed and short transition cues.
+    # Original synthesized, non-melodic ambient bed and soft transition cues.
     rate=24000
     t=np.arange(math.ceil(duration*rate),dtype=np.float64)/rate
-    rng=np.random.default_rng(73)
-    pad=.016*np.sin(2*np.pi*55*t)+.012*np.sin(2*np.pi*82.41*t+.5)+.008*np.sin(2*np.pi*110*t)
-    pad*=.72+.28*np.sin(2*np.pi*.27*t)
+    pad=.012*np.sin(2*np.pi*110*t)+.009*np.sin(2*np.pi*164.81*t+.5)+.006*np.sin(2*np.pi*220*t)
+    pad*=.78+.22*np.sin(2*np.pi*.22*t)
     for start in starts:
         u=t-start
-        active=(u>=0)&(u<.55)
+        active=(u>=0)&(u<.45)
         z=u[active]
-        pad[active]+=.065*np.sin(2*np.pi*(70*z-25*z*z))*np.exp(-9*z)
-        pad[active]+=.012*rng.normal(size=len(z))*np.exp(-13*z)
-    pad*=np.minimum(1,t/.18)*np.minimum(1,(duration-t).clip(0)/.8)
+        pad[active]+=.035*np.sin(2*np.pi*(120*z-35*z*z))*np.exp(-10*z)
+    pad*=np.minimum(1,t/.25)*np.minimum(1,(duration-t).clip(0)/.8)
     pcm=(np.clip(pad,-1,1)*32767).astype("<i2")
     with wave.open(str(path),"wb") as out:
         out.setparams((1,2,rate,0,"NONE","not compressed"))
@@ -278,12 +276,18 @@ def render_video(renderer, narration, output, limit=None):
     with tempfile.TemporaryDirectory(prefix="explainer-video-") as tmp:
         bed=Path(tmp)/"ambient.wav"
         make_bed(bed,duration,[s[0] for s in renderer.scenes])
+        audio_mix=(
+            "[1:a]aresample=48000,asplit=2[voice][sc];"
+            "[2:a]aresample=48000,volume=0.30[bed];"
+            "[bed][sc]sidechaincompress=threshold=0.03:ratio=4:attack=15:release=250[ducked];"
+            "[voice][ducked]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95:latency=1[a]"
+        )
         cmd=["ffmpeg","-hide_banner","-loglevel","error","-y",
              "-f","rawvideo","-pix_fmt","rgb24","-s",f"{W}x{H}","-r",str(FPS),"-i","pipe:0",
              "-i",str(narration),"-i",str(bed),
-             "-filter_complex","[1:a]volume=1.0[voice];[2:a]volume=0.75[bed];[voice][bed]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95:latency=1[a]",
+             "-filter_complex",audio_mix,
              "-map","0:v","-map","[a]","-t",str(duration),"-c:v","libx264","-preset","veryfast","-crf","22",
-             "-pix_fmt","yuv420p","-c:a","aac","-b:a","128k","-movflags","+faststart",str(output)]
+             "-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart",str(output)]
         proc=subprocess.Popen(cmd,stdin=subprocess.PIPE)
         try:
             for i in range(frames):
