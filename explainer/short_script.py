@@ -4,6 +4,23 @@ from explainer.phase1 import make_script, split_sentences, PROFILES, clean
 
 TARGET_SECONDS = 20
 
+def select_short_hook(headline):
+    """Build a crisp, scroll-stopping Hindi curiosity hook grounded in the headline."""
+    topic = headline.casefold()
+    prefix = re.split(r"[:：|–—]", headline, maxsplit=1)[0].strip()
+    if prefix != headline and 1 <= len(prefix.split()) <= 5 and len(prefix) <= 45:
+        return f"{prefix} पर बड़ा अपडेट क्या है?"
+    if re.search(r"एक्सप्रेसवे|हाईवे|मेट्रो|रेलवे|बुलेट ट्रेन", topic):
+        return "नए रूट और सफर में क्या बड़ा बदलाव हुआ?"
+    if re.search(r"परीक्षा|भर्ती|छात्र|शिक्षा", topic):
+        return "भर्ती और छात्रों के लिए बड़ा फैसला क्या है?"
+    if re.search(r"इसरो|अंतरिक्ष|विज्ञान|चंद्रयान|तकनीक|एआई", topic):
+        return "इस नए कदम से क्या बदलने वाला है?"
+    if re.search(r"सुप्रीम कोर्ट|अदालत|सरकार|आरबीआई|बजट|नीति", topic):
+        return "इस बड़े फैसले का सीधा असर किस पर होगा?"
+    return "इस बड़ी खबर की सबसे अहम बात क्या है?"
+
+
 def make_20s_script(story):
     base = make_script(story)
     headline = base["story"]["headline"]
@@ -17,13 +34,9 @@ def make_20s_script(story):
                  "NDTV Hindi": "एनडीटीवी हिंदी"}.get(base["story"]["publisher"], base["story"]["publisher"])
     if base["sensitive"]:
         raise ValueError("Sensitive news is not selected for automated short publication")
-    topic = headline.casefold()
-    hook = ("सफर में क्या बदलेगा?" if re.search(r"एक्सप्रेसवे|हाईवे|मेट्रो|रेलवे|बुलेट ट्रेन", topic)
-            else "छात्रों के लिए अहम खबर।" if re.search(r"परीक्षा|भर्ती|छात्र|शिक्षा", topic)
-            else "विज्ञान जगत से अपडेट।" if re.search(r"इसरो|अंतरिक्ष|विज्ञान|चंद्रयान", topic)
-            else "क्या है नया अपडेट?")
-    ending = "पूरी जानकारी स्रोत में देखें।"
-    reveal = f"{publisher} के अनुसार, {headline}"
+    hook = select_short_hook(headline)
+    ending = f"स्रोत {publisher} — आपकी क्या राय है?"
+    reveal = headline
     budget = 48 - len((hook + " " + reveal + " " + ending).split())
     raw = split_sentences(clean(story["detail"]))
     sentences = []
