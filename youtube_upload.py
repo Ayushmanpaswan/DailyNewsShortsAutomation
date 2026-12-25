@@ -17,6 +17,53 @@ METADATA_FILE = BASE_DIR / "data" / "youtube_metadata.json"
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
 
 
+from fetch_news import format_short_title
+
+MAX_TITLE_CHARS = 100
+MAX_DESCRIPTION_CHARS = 5000
+
+
+def fit_youtube_title(raw_title, limit=MAX_TITLE_CHARS):
+    """Trim a video title on a word boundary while keeping a trailing #Shorts tag intact."""
+    text = " ".join(str(raw_title or "").split()).strip()
+    if len(text) <= limit:
+        return text
+    has_shorts = text.casefold().endswith("#shorts")
+    suffix = " #Shorts" if has_shorts else ""
+    core = text[:-len("#shorts")].rstrip(" |-–—") if has_shorts else text
+    return format_short_title(core, suffix=suffix, limit=limit)
+
+
+def format_youtube_description(metadata, override=None, max_chars=MAX_DESCRIPTION_CHARS):
+    """Return the YouTube description with hashtags appended within the API limit."""
+    description = (override if override is not None else metadata["description"]).strip()
+    if override is not None:
+        return description[:max_chars]
+    raw_tags = metadata.get("hashtags", [])
+    if not isinstance(raw_tags, list):
+        return description[:max_chars]
+    # Keep #Shorts first so it is never dropped if description length approaches 5,000 chars.
+    ordered = sorted(
+        (str(tag).strip() for tag in raw_tags if str(tag).strip()),
+        key=lambda tag: tag.casefold() != "#shorts",
+    )
+    pending = []
+    seen = set()
+    lower_desc = description.casefold()
+    for tag in ordered:
+        folded = tag.casefold()
+        already_present = re.search(rf"(?<!\S){re.escape(folded)}(?!\S)", lower_desc) is not None
+        if already_present or folded in seen:
+            continue
+        candidate_suffix = " ".join(pending + [tag])
+        if len(description) + 2 + len(candidate_suffix) <= max_chars:
+            pending.append(tag)
+            seen.add(folded)
+    if pending:
+        return f"{description}\n\n{' '.join(pending)}"
+    return description[:max_chars]
+
+
 def load_metadata():
     if not METADATA_FILE.is_file():
         raise FileNotFoundError(
@@ -26,7 +73,7 @@ def load_metadata():
     for key in ("title", "description", "tags"):
         if not metadata.get(key):
             raise ValueError(f"Generated metadata is missing '{key}'.")
-    if len(metadata["description"]) > 5000:
+    if len(metadata["description"]) > MAX_DESCRIPTION_CHARS:
         raise ValueError("Generated description exceeds YouTube's 5,000-character limit; credits were not removed.")
     if not metadata.get("image_credits"):
         raise ValueError("Generated metadata contains no image credits; refusing publication.")
@@ -60,8 +107,8 @@ def main():
     if not VIDEO_FILE.exists():
         raise FileNotFoundError(f"Video not found: {VIDEO_FILE}. Run make_video.py first.")
 
-    title = (args.title or metadata["title"])[:100]
-    description = args.description or metadata["description"]
+    title = fit_youtube_title(args.title or metadata["title"])
+    description = format_youtube_description(metadata, args.description)
     tags = metadata.get("tags", [])
     youtube = build("youtube", "v3", credentials=get_credentials())
     body = {
@@ -70,6 +117,8 @@ def main():
             "description": description,
             "tags": tags,
             "categoryId": "25",
+            "defaultLanguage": "hi",
+            "defaultAudioLanguage": "hi",
         },
         "status": {"privacyStatus": args.privacy, "selfDeclaredMadeForKids": False},
     }

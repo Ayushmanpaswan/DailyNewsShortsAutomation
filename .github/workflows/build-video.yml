@@ -129,6 +129,7 @@ jobs:
       - name: Publish verified 20-second video to the requested Facebook Page
         id: facebook
         if: always() && steps.prepare.outcome == 'success'
+        continue-on-error: true
         env:
           FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
           FB_PAGE_ACCESS_TOKEN: ${{ secrets.FB_PAGE_ACCESS_TOKEN }}

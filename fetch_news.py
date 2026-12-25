@@ -294,10 +294,26 @@ def clear_previous_outputs():
     IMAGE_DIR.mkdir(parents=True, exist_ok=True)
 
 
+def format_short_title(headline, prefix="", suffix=" #Shorts", limit=100):
+    """Build a Shorts title trimmed cleanly on word boundaries without cutting #Shorts."""
+    clean_headline = re.sub(r"\s+", " ", str(headline or "")).strip()
+    clean_prefix = prefix.strip()
+    prefix_part = f"{clean_prefix} " if clean_prefix else ""
+    budget = limit - len(prefix_part) - len(suffix)
+    if budget <= 0:
+        return f"{prefix_part}{clean_headline}{suffix}".strip()[:limit]
+    if len(clean_headline) > budget:
+        clipped = clean_headline[:budget].rstrip()
+        if " " in clipped:
+            clipped = clipped.rsplit(" ", 1)[0].rstrip(" ,;:-|–—")
+        clean_headline = clipped
+    return f"{prefix_part}{clean_headline}{suffix}".strip()[:limit]
+
+
 def build_youtube_metadata(news):
     headlines = [item["headline"] for item in news]
     categories = list(dict.fromkeys(item.get("category", "भारत") for item in news))
-    title = f"आज की बड़ी खबर | {headlines[0]} #Shorts"[:100]
+    title = format_short_title(headlines[0], prefix="आज की बड़ी खबर |", suffix=" #Shorts")
     lines = ["आज के Hindi News Short की खबर:", ""]
     for index, item in enumerate(news, 1):
         summary = re.sub(r"\s+", " ", item["detail"]).strip()[:240]
@@ -381,11 +397,16 @@ def _run(*, explainer=False):
                 continue
             eligible.append(item)
         print(f"Explainer candidates with sufficient source details: {len(eligible)}/{len(collected)}")
-        # Prefer actionable, public-interest reports rather than celebrity or
-        # promotional headlines. Freshness still decides within each group.
-        def public_interest(item):
-            return bool(re.search(r"एक्सप्रेसवे|बुलेट ट्रेन|रेलवे|मेट्रो|शिक्षा|परीक्षा|भर्ती|विज्ञान|इसरो|अंतरिक्ष|बुनियादी ढाँचा|सौर ऊर्जा", item["headline"]))
-        collected = sorted(eligible, key=lambda item: (public_interest(item), item["_timestamp"]), reverse=True)
+        # Prefer stories that have discoverable licensed photos and broad
+        # public interest; freshness still breaks ties within each group.
+        def explainer_priority(item):
+            has_queries = bool(search_queries(item))
+            high_interest = bool(re.search(
+                r"इसरो|अंतरिक्ष|चंद्रयान|विज्ञान|एआई|तकनीक|सुप्रीम कोर्ट|आरबीआई|बजट|नीति|सौर ऊर्जा|एक्सप्रेसवे|बुलेट ट्रेन|रेलवे|मेट्रो|शिक्षा|परीक्षा|भर्ती",
+                item["headline"],
+            ))
+            return (has_queries, high_interest, item["_timestamp"])
+        collected = sorted(eligible, key=explainer_priority, reverse=True)
     # Filter freshness and duplicates before querying Commons. Preview can use a
     # clearly marked original source-facts graphic instead of an unrelated photo.
     now = datetime.now(timezone.utc).timestamp()
@@ -393,7 +414,7 @@ def _run(*, explainer=False):
                  if normalize_headline(item["headline"]) not in seen
                  and 0 <= now - item["_timestamp"] <= MAX_AGE_HOURS * 3600
                  and item["_timestamp"] > 0]
-    image_limit = 8 if explainer else MAX_IMAGE_CHECKS
+    image_limit = 30 if explainer else MAX_IMAGE_CHECKS
     prefetch_queries([
         query
         for item in collected[:image_limit]

@@ -50,10 +50,9 @@ def validate_story(data, root=ROOT):
 
 
 def generate_metadata(root, story):
-    from fetch_news import build_youtube_metadata
+    from fetch_news import build_youtube_metadata, format_short_title
     metadata = build_youtube_metadata([story])
-    headline = story["headline"].strip()
-    metadata["title"] = f"{headline[:77]} | News Explainer #Shorts"[:100]
+    metadata["title"] = format_short_title(story["headline"], suffix=" #Shorts")
     return metadata
 
 
