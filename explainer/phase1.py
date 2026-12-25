@@ -2,23 +2,29 @@
 import argparse
 import array
 import asyncio
+import base64
 import html
 import json
+import os
 import re
 import shutil
 import subprocess
 import tempfile
+import urllib.error
+import urllib.request
 import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUT = ROOT / "output" / "explainer_preview"
 VOICE = "hi-IN-MadhurNeural"
+DEFAULT_ELEVENLABS_VOICE_ID = "pNInz6obpgDQGcFmaJgB"
 TICKS_PER_SECOND = 10_000_000
 SAMPLE_RATE = 24000
 GAP_MS = 140
 SECTION_GAPS_MS = {"hook": 180, "reveal": 130, "explanation": 160}
 FADE_MS = 10
+TRIM_TRAILING_SILENCE = "areverse,silenceremove=start_periods=1:start_threshold=-42dB:start_silence=0.04,areverse"
 TARGET_SECONDS = (30, 45)
 PROFILES = {
     "hook": {"rate": "+0%", "pitch": "+0Hz", "volume": "+2%"},
@@ -35,16 +41,32 @@ VOICE_MASTER_FILTER = (
     "acompressor=threshold=-18dB:ratio=2.5:attack=15:release=140:makeup=2,"
     "alimiter=limit=0.95:latency=1"
 )
+SPOKEN_ABBREVIATIONS = {
+    "UP": "यूपी",
+    "MP": "एमपी",
+    "HP": "एचपी",
+    "UK": "यूके",
+    "US": "यूएस",
+    "IMD": "आईएमडी",
+    "ISRO": "इसरो",
+    "AI": "एआई",
+    "RBI": "आरबीआई",
+    "GST": "जीएसटी",
+    "SC": "सुप्रीम कोर्ट",
+    "CM": "सीएम",
+    "PM": "पीएम",
+}
 
 
 def prepare_tts_text(value):
-    """Normalize punctuation and common abbreviations for natural Hindi TTS speech."""
+    """Normalize punctuation and news abbreviations for clear Hindi TTS speech."""
     text = " ".join(str(value or "").split()).strip()
     text = re.sub(r"\s*[|—–]\s*", ", ", text)
+    text = re.sub(r"(?<=[A-Za-z])-(?=[\u0900-\u097f])|(?<=[\u0900-\u097f])-(?=[A-Za-z])", " ", text)
     text = re.sub(r"\b(\d+(?:[.,]\d+)?)\s*(?:KM|km)\b", r"\1 किलोमीटर", text)
-    text = re.sub(r"\bCM\b", "सीएम", text)
-    text = re.sub(r"\bPM\b", "पीएम", text)
-    return text
+    for abbr, spoken in SPOKEN_ABBREVIATIONS.items():
+        text = re.sub(rf"\b{re.escape(abbr)}\b", spoken, text)
+    return " ".join(text.split()).strip()
 
 
 def _apply_edge_fades(pcm_bytes, sample_rate=SAMPLE_RATE, fade_ms=FADE_MS):
@@ -189,7 +211,73 @@ def write_json(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def alignment_to_words(alignment):
+    """Convert ElevenLabs character-level alignment arrays into word timing entries."""
+    if not alignment:
+        return []
+    chars = alignment.get("characters") or []
+    starts = alignment.get("character_start_times_seconds") or []
+    ends = alignment.get("character_end_times_seconds") or []
+    words = []
+    current = []
+    w_start = None
+    w_end = 0.0
+    for ch, st, en in zip(chars, starts, ends):
+        if str(ch).isspace():
+            if current:
+                words.append({"text": "".join(current), "start": float(w_start), "end": float(w_end)})
+                current = []
+                w_start = None
+        else:
+            if w_start is None:
+                w_start = st
+            w_end = en
+            current.append(ch)
+    if current and w_start is not None:
+        words.append({"text": "".join(current), "start": float(w_start), "end": float(w_end)})
+    return words
+
+
+def synthesize_elevenlabs(text, path, api_key=None, voice_id=None):
+    """Synthesize natural speech via ElevenLabs with-timestamps API when configured."""
+    key = (api_key or os.environ.get("ELEVENLABS_API_KEY", "")).strip()
+    if not key:
+        return None
+    vid = (voice_id or os.environ.get("ELEVENLABS_VOICE_ID", "")).strip() or DEFAULT_ELEVENLABS_VOICE_ID
+    url = f"https://api.elevenlabs.io/v1/text-to-speech/{vid}/with-timestamps?output_format=mp3_44100_128"
+    payload = json.dumps({
+        "text": text,
+        "model_id": "eleven_multilingual_v2",
+        "voice_settings": {"stability": 0.45, "similarity_boost": 0.78},
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "xi-api-key": key,
+        },
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        body = json.loads(resp.read().decode("utf-8"))
+    audio_b64 = body.get("audio_base64")
+    timings = alignment_to_words(body.get("normalized_alignment") or body.get("alignment"))
+    if not audio_b64 or not timings:
+        raise RuntimeError("ElevenLabs response missing audio or word alignments.")
+    path.write_bytes(base64.b64decode(audio_b64))
+    return timings
+
+
 async def synthesize(text, profile, voice, path):
+    if os.environ.get("ELEVENLABS_API_KEY", "").strip():
+        try:
+            timings = await asyncio.to_thread(synthesize_elevenlabs, text, path)
+            if timings:
+                return timings
+        except (OSError, ValueError, RuntimeError, urllib.error.URLError) as exc:
+            print(f"ElevenLabs TTS unavailable ({exc}); falling back to edge-tts.")
     import edge_tts
     client = edge_tts.Communicate(text, voice, boundary="WordBoundary", **profile)
     timings = []
@@ -235,49 +323,111 @@ def captions_srt(words):
     return "\n".join(lines)
 
 
+def _split_continuous_timings(section_texts, words, total_duration):
+    """Map single-pass TTS word timings onto the four script sections sequentially."""
+    counts = [max(1, len(text.split())) for text in section_texts]
+    total_expected = sum(counts)
+    total_actual = len(words)
+    if total_actual < len(section_texts):
+        return None
+    sections_words = []
+    cursor = 0
+    for idx, count in enumerate(counts):
+        if idx == len(counts) - 1:
+            end_idx = total_actual
+        else:
+            share = count if total_expected == total_actual else round(total_actual * count / total_expected)
+            remaining_sections = len(counts) - idx - 1
+            end_idx = max(cursor + 1, min(total_actual - remaining_sections, cursor + share))
+        sections_words.append(words[cursor:end_idx])
+        cursor = end_idx
+    section_spans = []
+    for idx, chunk in enumerate(sections_words):
+        start = 0.0 if idx == 0 else round(chunk[0]["start"], 3)
+        end = round(total_duration if idx == len(sections_words) - 1 else sections_words[idx + 1][0]["start"], 3)
+        section_spans.append((start, max(start + 0.1, end), chunk))
+    return section_spans
+
+
+async def _render_continuous(script, tmp, voice, speech):
+    section_texts = [prepare_tts_text(s["text"]) for s in script["sections"]]
+    full_text = " ".join(section_texts)
+    mp3, wav = tmp / "continuous.mp3", tmp / "continuous.wav"
+    words = await speech(full_text, script["sections"][1]["voice_profile"], voice, mp3)
+    ffmpeg("-i", mp3, "-af", TRIM_TRAILING_SILENCE, "-ac", "1", "-ar", SAMPLE_RATE, "-c:a", "pcm_s16le", wav)
+    with wave.open(str(wav), "rb") as source:
+        frames = source.getnframes()
+        if frames <= SAMPLE_RATE // 10:
+            raise RuntimeError("Empty audio for continuous narration")
+        pcm = _apply_edge_fades(source.readframes(frames))
+    total_duration = frames / SAMPLE_RATE
+    spans = _split_continuous_timings(section_texts, words, total_duration)
+    if not spans:
+        return None
+    audio_path = tmp / "joined.wav"
+    with wave.open(str(audio_path), "wb") as joined:
+        joined.setparams((1, 2, SAMPLE_RATE, 0, "NONE", "not compressed"))
+        joined.writeframes(pcm)
+    all_words, sections = [], []
+    for section, (start, end, chunk) in zip(script["sections"], spans):
+        sections.append({"role": section["role"], "start": start, "end": end})
+        for word in chunk:
+            w_start = min(total_duration, max(0.0, word["start"]))
+            w_end = min(total_duration, max(w_start, word["end"]))
+            if w_end > w_start:
+                all_words.append({"text": word["text"], "role": section["role"],
+                                  "start": round(w_start, 3), "end": round(w_end, 3)})
+    return audio_path, total_duration, sections, all_words
+
+
 async def render_voiceover(script, output, voice, speech=synthesize):
-    """Concatenate PCM audio segments and shift real TTS word boundaries by sample count."""
+    """Render narration (single-pass for real TTS, segmented for custom/mock voices)."""
     if shutil.which("ffmpeg") is None:
         raise RuntimeError("FFmpeg is required for the voiceover preview.")
-    all_words, sections = [], []
-    total_frames = 0
     with tempfile.TemporaryDirectory(prefix="explainer-") as directory:
         tmp = Path(directory)
-        audio_path = tmp / "joined.wav"
-        with wave.open(str(audio_path), "wb") as joined:
-            joined.setparams((1, 2, SAMPLE_RATE, 0, "NONE", "not compressed"))
-            for i, section in enumerate(script["sections"]):
-                mp3, wav = tmp / f"{i}.mp3", tmp / f"{i}.wav"
-                spoken_text = prepare_tts_text(section["text"])
-                words = await speech(spoken_text, section["voice_profile"], voice, mp3)
-                ffmpeg("-i", mp3, "-ac", "1", "-ar", SAMPLE_RATE, "-c:a", "pcm_s16le", wav)
-                start = total_frames / SAMPLE_RATE
-                with wave.open(str(wav), "rb") as source:
-                    frames = source.getnframes()
-                    if frames <= SAMPLE_RATE // 10:
-                        raise RuntimeError(f"Empty audio for {section['role']}")
-                    joined.writeframes(_apply_edge_fades(source.readframes(frames)))
-                total_frames += frames
-                end = total_frames / SAMPLE_RATE
-                for word in words:
-                    word_start = min(end, start + max(0, word["start"]))
-                    word_end = min(end, start + max(word["start"], word["end"]))
-                    if word_end > word_start:
-                        all_words.append({"text": word["text"], "role": section["role"],
-                                          "start": round(word_start, 3), "end": round(word_end, 3)})
-                sections.append({"role": section["role"], "start": round(start, 3), "end": round(end, 3)})
-                if i < len(script["sections"]) - 1:
-                    gap_ms = SECTION_GAPS_MS.get(section["role"], GAP_MS)
-                    gap_frames = SAMPLE_RATE * gap_ms // 1000
-                    joined.writeframes(b"\0\0" * gap_frames)
-                    total_frames += gap_frames
+        continuous = await _render_continuous(script, tmp, voice, speech) if speech is synthesize else None
+        if continuous is not None:
+            audio_path, raw_duration, sections, all_words = continuous
+            duration = round(raw_duration, 3)
+        else:
+            all_words, sections = [], []
+            total_frames = 0
+            audio_path = tmp / "joined.wav"
+            with wave.open(str(audio_path), "wb") as joined:
+                joined.setparams((1, 2, SAMPLE_RATE, 0, "NONE", "not compressed"))
+                for i, section in enumerate(script["sections"]):
+                    mp3, wav = tmp / f"{i}.mp3", tmp / f"{i}.wav"
+                    spoken_text = prepare_tts_text(section["text"])
+                    words = await speech(spoken_text, section["voice_profile"], voice, mp3)
+                    ffmpeg("-i", mp3, "-af", TRIM_TRAILING_SILENCE, "-ac", "1", "-ar", SAMPLE_RATE, "-c:a", "pcm_s16le", wav)
+                    start = total_frames / SAMPLE_RATE
+                    with wave.open(str(wav), "rb") as source:
+                        frames = source.getnframes()
+                        if frames <= SAMPLE_RATE // 10:
+                            raise RuntimeError(f"Empty audio for {section['role']}")
+                        joined.writeframes(_apply_edge_fades(source.readframes(frames)))
+                    total_frames += frames
+                    end = total_frames / SAMPLE_RATE
+                    for word in words:
+                        word_start = min(end, start + max(0, word["start"]))
+                        word_end = min(end, start + max(word["start"], word["end"]))
+                        if word_end > word_start:
+                            all_words.append({"text": word["text"], "role": section["role"],
+                                              "start": round(word_start, 3), "end": round(word_end, 3)})
+                    sections.append({"role": section["role"], "start": round(start, 3), "end": round(end, 3)})
+                    if i < len(script["sections"]) - 1:
+                        gap_ms = SECTION_GAPS_MS.get(section["role"], GAP_MS)
+                        gap_frames = SAMPLE_RATE * gap_ms // 1000
+                        joined.writeframes(b"\0\0" * gap_frames)
+                        total_frames += gap_frames
+            duration = round(total_frames / SAMPLE_RATE, 3)
         if not all_words:
             raise RuntimeError("No word timing metadata; captions cannot be synchronized.")
         # Warm vocal EQ, gentle compression, and de-essing reduce synthetic TTS harshness.
         mp3_out = tmp / "narration.mp3"
         ffmpeg("-i", audio_path, "-af", VOICE_MASTER_FILTER, "-c:a", "libmp3lame", "-b:a", "192k", mp3_out)
         shutil.copyfile(mp3_out, output / "narration.mp3")
-    duration = round(total_frames / SAMPLE_RATE, 3)
     report = {"voice": voice, "duration_seconds": duration, "target_seconds": list(TARGET_SECONDS),
               "within_target": TARGET_SECONDS[0] <= duration <= TARGET_SECONDS[1],
               "sections": sections, "words": all_words}

@@ -327,20 +327,37 @@ def _tokens(text):
     return [token.casefold() for token in re.findall(r"[A-Za-z\u0900-\u097F][A-Za-z\u0900-\u097F0-9'-]{2,}", text or "") if token.casefold() not in STOPWORDS]
 
 
+NON_NEWS_BIOLOGY_MARKERS = (
+    "flora of", "fauna of", "plants of", "trees of", "flowers of",
+    "insects of", "birds of", "butterflies of", "fungi of", "moths of",
+    "species of", "fabaceae", "lepidoptera", "asteraceae", "herbarium",
+    "botanical", "dinesh valke",
+)
+STORY_BIOLOGY_PATTERN = re.compile(
+    r"पौध|फूल|पेड़|वनस्पति|पक्षी|तितली|कीट|वन्यजीव|प्रजाति|plant|flower|tree|bird|wildlife|species",
+    re.IGNORECASE,
+)
+
+
+def _alias_matches(folded, source_term):
+    if source_term in {"आग", "फोन", "दावा"} or re.search(r"[a-z]", source_term.casefold()):
+        return _term_present(folded, source_term)
+    return source_term.casefold() in folded
+
+
 def _matched_mappings(item):
     text = f"{item.get('headline', '')} {item.get('detail', '')}"
     folded = text.casefold()
     entities = []
     contexts = []
     for source_term, english in sorted(ENTITY_ALIASES.items(), key=lambda pair: len(pair[0]), reverse=True):
-        if source_term.casefold() in folded:
+        if _alias_matches(folded, source_term):
             entities.append({"source_term": source_term, "canonical": english})
     for source_term, english in sorted(ENGLISH_ENTITY_ALIASES.items(), key=lambda pair: len(pair[0]), reverse=True):
         if _term_present(folded, source_term):
             entities.append({"source_term": source_term, "canonical": english})
     for source_term, english in sorted(CONTEXT_ALIASES.items(), key=lambda pair: len(pair[0]), reverse=True):
-        # Ambiguous short nouns must be complete words, e.g. आग not आगरा.
-        if (_term_present(folded, source_term) if source_term in {"आग", "फोन", "दावा"} else source_term.casefold() in folded):
+        if _alias_matches(folded, source_term):
             contexts.append({"source_term": source_term, "canonical": english})
     dedup = lambda entries: list({entry["canonical"]: entry for entry in entries}.values())
     # A generic office is not a named participant. In particular, a photo of
@@ -381,24 +398,35 @@ def story_mapping(item):
     entities, contexts = _matched_mappings(item)
     entity_terms = list(dict.fromkeys(entry["canonical"] for entry in entities))
     context_terms = list(dict.fromkeys(entry["canonical"] for entry in contexts))
+    anchors = _story_anchor_terms(item)
+    specific_entities = [term for term in entity_terms if term not in BROAD_ENTITY_TERMS]
+    has_specific_subject = bool(specific_entities or anchors)
     missing = []
     if not entity_terms:
         missing.append("entity")
     if not context_terms:
         missing.append("event/context")
+    ready = bool(entity_terms and context_terms and has_specific_subject)
+    if ready:
+        rejection_reason = None
+    elif missing:
+        rejection_reason = "missing explicit " + " and ".join(missing) + " mapping"
+    else:
+        rejection_reason = "only broad location terms without a specific subject or anchor"
+    search_entities = specific_entities or entity_terms
     return {
         "entities": entities,
         "contexts": contexts,
         "entity_terms": entity_terms,
         "context_terms": context_terms,
-        "story_anchor_terms": _story_anchor_terms(item),
-        "queries": [f"{entity} {context}" for entity in entity_terms for context in context_terms][:8],
-        "status": "ready" if entity_terms and context_terms else "rejected",
+        "story_anchor_terms": anchors,
+        "queries": [f"{entity} {context}" for entity in search_entities for context in context_terms][:8] if ready else [],
+        "status": "ready" if ready else "rejected",
         "mapping_explanation": (
             "Explicit source-term matches only; no translation or inferred aliases. "
             f"Matched {len(entities)} entity mapping(s) and {len(contexts)} event/context mapping(s)."
         ),
-        "rejection_reason": None if entity_terms and context_terms else "missing explicit " + " and ".join(missing) + " mapping",
+        "rejection_reason": rejection_reason,
     }
 
 
@@ -409,10 +437,13 @@ def search_query(item):
 
 def search_queries(item):
     entities, contexts = _story_terms(item)
-    if not entities or not contexts:
+    specific_entities = [term for term in entities if term not in BROAD_ENTITY_TERMS]
+    anchors = _story_anchor_terms(item)
+    if not entities or not contexts or (not specific_entities and not anchors):
         return []
+    search_entities = specific_entities or entities
     queries = []
-    for entity in entities:
+    for entity in search_entities:
         for context in contexts:
             query = f"{entity} {context}"
             if query not in queries:
@@ -536,30 +567,31 @@ def _commons_candidates(query):
 
 
 def prefetch_queries(queries):
-    """Batch related queries once; exact query caches remain authoritative."""
+    """Warm exact query caches individually without cross-contaminating OR batches."""
     unique = list(dict.fromkeys(query for query in queries if query))
-    for start in range(0, len(unique), 3):
-        batch = unique[start:start + 3]
-        if len(batch) == 1 or all(query in COMMONS_CACHE or query in PERSISTENT_CACHE["queries"] for query in batch):
+    for query in unique[:12]:
+        if query in COMMONS_CACHE or query in PERSISTENT_CACHE["queries"]:
             continue
-        combined = " OR ".join(f'"{query}"' for query in batch)
-        pages = _commons_candidates(combined)
-        for query in batch:
-            PERSISTENT_CACHE["queries"].setdefault(query, {"pages": pages, "updated_at": time.time(), "blocked_until": 0})
-            COMMONS_CACHE.setdefault(query, pages)
+        _commons_candidates(query)
     _save_persistent_cache()
 
 
 def _relevance_assessment(item, page, metadata):
     entity_terms, context_terms = _story_terms(item)
     anchor_terms = _story_anchor_terms(item)
+    story_text = f"{item.get('headline', '')} {item.get('detail', '')}"
     evidence_text = " ".join([
         page.get("title", ""),
         _value(metadata, "ObjectName"),
         _value(metadata, "ImageDescription"),
+        _value(metadata, "Artist"),
+        _value(metadata, "Credit"),
         _value(metadata, "Categories"),
         " ".join(str(category.get("title", "")) for category in page.get("categories", [])),
     ]).casefold()
+    if not STORY_BIOLOGY_PATTERN.search(story_text):
+        if any(marker in evidence_text for marker in NON_NEWS_BIOLOGY_MARKERS):
+            return None, "candidate appears to be flora/wildlife specimen photography unrelated to news story"
     matched_entities = [term for term in entity_terms if _term_present(evidence_text, term)]
     matched_context = [term for term in context_terms if any(_term_present(evidence_text, variant)
         for variant in (("trade agreement", "trade agreements", "trade deal", "trade deals")
@@ -585,6 +617,10 @@ def _relevance_assessment(item, page, metadata):
         )
 
     specific_entities = [term for term in entity_terms if term not in BROAD_ENTITY_TERMS]
+    if not specific_entities and not anchor_terms:
+        return None, (
+            "story has only broad geographic terms; refusing generic location match"
+        )
     matched_specific = [term for term in specific_entities if term in matched_entities]
     if specific_entities and not matched_specific:
         return None, (
