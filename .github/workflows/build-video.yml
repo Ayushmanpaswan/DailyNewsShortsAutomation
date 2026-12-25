@@ -70,6 +70,9 @@ jobs:
         run: python fetch_news.py --explainer
 
       - name: Narrate and render a 20-second vertical news video
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
         run: python -m explainer.integrated --publish-ready --output output/explainer_publish
 
       - name: Verify duration, source, visual credits and output
